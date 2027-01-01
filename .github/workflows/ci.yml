@@ -41,4 +41,7 @@ jobs:
         with: { workspaces: app/src-tauri }
       - run: npm ci
       - run: npx tauri build --no-bundle
+      # The tests run as administrator here, and WebView2 then only takes this from the machine's own settings.
+      - run: reg add "HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments" /v syncreader.exe /t REG_SZ /d "--remote-debugging-port=9333" /f
       - run: npm run e2e:app
+        env: { APP_DEBUG_PORT: 9333 }

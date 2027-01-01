@@ -95,3 +95,26 @@ test('a full-width PDF page scrolls before it turns', async t => {
   await pc.page.getByLabel('Page 2', { exact: true }).waitFor()
   assert.equal(await scroll(), 0)
 })
+
+test('the layout can change while a chapter is still loading', async t => {
+  const { device } = await setup(t)
+  const pc = await device('PC')
+  await pc.add('book.fb2', toBytes(fb2(), 'windows-1251'))
+  await pc.book('Проверка').waitFor()
+  // For a moment the chapter has no body. Messages come between any two steps of loading, so they catch it.
+  await pc.page.evaluate(() => {
+    const w = window as any, { port1, port2 } = new MessageChannel()
+    w.caught = 0
+    port1.onmessage = () => {
+      port2.postMessage(0)
+      const renderer = (document.querySelector('foliate-view') as any)?.renderer
+      const doc = renderer?.getContents?.()[0]?.doc
+      if (doc && !doc.body) renderer.setAttribute('max-inline-size', `${700 + w.caught++ % 2}px`)
+    }
+    port2.postMessage(0)
+  })
+  const caught = () => pc.page.evaluate(() => (window as any).caught as number)
+  for (let i = 0; i < 10 && await caught() < 2; i++) { await pc.openBook('Проверка'); await pc.back() }
+  assert.ok(await caught() >= 2, 'the moment was never caught')
+  assert.deepEqual(pc.errors, [])
+})

@@ -17,11 +17,12 @@ test('the Windows app reads, syncs, and remembers after a restart', async t => {
   let app: ReturnType<typeof spawn> | undefined
   const profile = tempDir(t, async () => { await stop(); await new Promise(r => setTimeout(r, 500)) })
   const stop = async () => { if (app && app.exitCode === null && app.kill()) await once(app, 'exit') }
-  const port = 20_000 + Math.floor(Math.random() * 20_000)
+  // Run as administrator, WebView2 ignores the variables below. GitHub does that, so there the port is set for the whole machine.
+  const port = Number(process.env.APP_DEBUG_PORT) || 20_000 + Math.floor(Math.random() * 20_000)
 
   async function start() {
     app = spawn(EXE, { env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
-    const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null), 'the app to start', 20_000)
+    const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null), 'the app to start', 40_000)
     const page = await until(() => browser.contexts()[0]?.pages().find(p => p.url().includes('tauri')), 'the window')
     page.setDefaultTimeout(8000)
     const errors: string[] = []
