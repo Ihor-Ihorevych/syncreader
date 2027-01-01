@@ -28,6 +28,7 @@ test('EPUB opens, without running its scripts or calling the internet', async t 
   const outside: string[] = []
   pc.page.on('response', r => { if (r.url().includes('tracker')) outside.push(r.url()) })
   await pc.add('x.epub', epub())
+  await pc.book('Тестовий EPUB').locator('.cover img').waitFor()
   await pc.openBook('Тестовий EPUB')
   await pc.press('ArrowRight')
   assert.equal(await pc.page.evaluate(() => (window as any).hacked), undefined)

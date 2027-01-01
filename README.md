@@ -2,10 +2,16 @@
 
 A book reader for Windows and Android that remembers your page across devices, with a small server you host yourself. Add a book on one device and it appears on the others, open at the place you stopped.
 
+![Turning pages on the PC moves the phone, and the other way round](docs/images/sync.gif)
+
 - **Formats:** FB2 (also zipped), EPUB, TXT (also in old Cyrillic encodings) and PDF.
 - **Sync:** books and places. With two devices open, one follows the other within about a second. Reading offline works and is synced later.
 - **Look:** colours, fonts, text size, spacing and margins; turning pages or scrolling.
 - **Private:** your books stay on your server and your devices. New accounts need your invite code.
+
+![The library on a PC and a phone](docs/images/library.webp)
+
+More pictures: [the same place on both](docs/images/same-place.webp), [appearance on the PC](docs/images/appearance-pc.webp) and [on the phone](docs/images/appearance-phone.webp), and [the animation as a video](docs/images/sync.mp4). The books shown are in the public domain.
 
 ## Set up your own
 

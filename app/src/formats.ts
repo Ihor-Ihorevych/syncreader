@@ -38,11 +38,11 @@ export async function openBook(file: Blob, kind: Kind, name: string): Promise<Op
 export async function detailsOf(opened: OpenBook, name: string): Promise<Details> {
   const fromName = name.replace(/\.(fb2\.zip|fbz|zip|fb2|epub|txt|text|pdf)$/i, '').replaceAll('_', ' ').trim() || name
   if (opened.type === 'flow') {
-    const { metadata, getCover } = opened.book
+    const { book } = opened, { metadata } = book
     return {
       title: textOf(metadata?.title) || fromName,
       author: [metadata?.author].flat().map(a => textOf(a)).filter(Boolean).join(', ') || null,
-      cover: await shrink(async () => await getCover?.() ?? null),
+      cover: await shrink(async () => await book.getCover?.() ?? null),
     }
   }
   const { source } = opened

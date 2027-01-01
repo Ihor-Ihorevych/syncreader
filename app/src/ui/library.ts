@@ -7,6 +7,8 @@ import { ago, confirm, h, messageOf, percent, toast } from './dom.ts'
 
 // Android does not know what FB2 files are, and would show them greyed out.
 const IS_ANDROID = /Android/.test(navigator.userAgent)
+/** A guess from the letters, so that long words on a cover are split where that language allows it. */
+const languageOf = (text: string) => /[іїєґ]/i.test(text) ? 'uk' : /[а-я]/i.test(text) ? 'ru' : 'en'
 const CLOTH = ['#24483e', '#6b2430', '#22375a', '#7a5a1c', '#4a2f52', '#45525b']
 const SORTS = {
   recent: { label: 'Recently read', compare: (a: Book, b: Book) => lastUsed(b) - lastUsed(a) },
@@ -65,7 +67,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
   }
 
   const cover = (book: Book, url: string | undefined) => h('span', { className: 'cover', style: `--cloth: ${CLOTH[parseInt(book.id.slice(0, 4), 16) % CLOTH.length]}` },
-    url ? h('img', { src: url, alt: '' }) : h('span', { className: 'cloth' }, h('b', {}, titleOf(book)), book.author && h('span', {}, book.author)),
+    url ? h('img', { src: url, alt: '' }) : h('span', { className: 'cloth', lang: languageOf(titleOf(book)) }, h('b', {}, titleOf(book)), book.author && h('span', {}, book.author)),
     book.place && h('span', { className: 'ribbon', style: `--read: ${book.place.fraction}` }))
 
   const progress = (book: Book) =>

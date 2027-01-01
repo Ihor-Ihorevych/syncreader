@@ -61,7 +61,7 @@ h1, h2 { font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .cover img { display: block; object-fit: cover; }
 .cloth {
   display: flex; flex-direction: column; justify-content: space-between; gap: 8px; overflow: hidden;
-  padding: 16% 25% 10% 13%; color: #ecdfbd; font: 400 clamp(10px, 8.6cqw, 17px)/1.3 var(--title); overflow-wrap: anywhere;
+  padding: 16% 24% 10% 12%; color: #ecdfbd; font: 400 clamp(9px, 8cqw, 17px)/1.3 var(--title); overflow-wrap: anywhere; hyphens: auto;
   background: linear-gradient(90deg, rgb(0 0 0 / .3), rgb(255 255 255 / .09) 4%, transparent 8%), var(--cloth);
 }
 .cloth b { font-weight: 600; font-size: 1.16em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }

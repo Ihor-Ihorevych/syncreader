@@ -19,10 +19,13 @@ const fb2Body = (chapters: number, paragraphs: number) => Array.from({ length: c
 export const fb2 = ({ title = 'Проверка', body = fb2Body(6, 14), extra = '', encoding = 'windows-1251' } = {}) =>
   `<?xml version="1.0" encoding="${encoding}"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink"><description><title-info><author><first-name>Леся</first-name><last-name>Тестова</last-name></author><book-title>${title}</book-title><lang>ru</lang></title-info><document-info><id>1</id></document-info></description><body>${body}</body>${extra}</FictionBook>`
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGNQSDgARAwoFABLFQeBh2bdFAAAAABJRU5ErkJggg==', 'base64')
+
 export const epub = () => Buffer.from(zipSync({
   mimetype: [strToU8('application/epub+zip'), { level: 0 }],
   'META-INF/container.xml': strToU8('<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="b.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'),
-  'b.opf': strToU8(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">x</dc:identifier><dc:title>Тестовий EPUB</dc:title><dc:creator>Автор Один</dc:creator><dc:language>uk</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml" properties="scripted"/><item id="n" href="n.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="a"/></spine></package>`),
+  'b.opf': strToU8(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">x</dc:identifier><dc:title>Тестовий EPUB</dc:title><dc:creator>Автор Один</dc:creator><dc:language>uk</dc:language></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml" properties="scripted"/><item id="n" href="n.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c" href="c.png" media-type="image/png" properties="cover-image"/></manifest><spine><itemref idref="a"/></spine></package>`),
+  'c.png': PNG,
   'n.xhtml': strToU8('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Розділ</a></li></ol></nav></body></html>'),
   'a.xhtml': strToU8(`<html xmlns="http://www.w3.org/1999/xhtml"><head><title>a</title><style>body{color:#00f;background:#ff0;font-family:monospace}</style><script>top.hacked = 1</script></head><body><img src="http://tracker.example/pixel.png" onerror="top.hacked = 2"/>${Array.from({ length: 40 }, () => `<p>${words(60)}</p>`).join('')}</body></html>`),
 }))
