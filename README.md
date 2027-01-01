@@ -1,0 +1,40 @@
+# SyncReader
+
+A book reader for Windows and Android that remembers your page across devices, with a small server you host yourself. Add a book on one device and it appears on the others, open at the place you stopped.
+
+- **Formats:** FB2 (also zipped), EPUB, TXT (also in old Cyrillic encodings) and PDF.
+- **Sync:** books and places. With two devices open, one follows the other within about a second. Reading offline works and is synced later.
+- **Look:** colours, fonts, text size, spacing and margins; turning pages or scrolling.
+- **Private:** your books stay on your server and your devices. New accounts need your invite code.
+
+## Set up your own
+
+You need a machine that runs Docker, and a domain name that points to it. The app only connects over HTTPS, which the setup below takes care of.
+
+**1. Start the server**
+
+```sh
+git clone https://github.com/Ihor-Ihorevych/syncreader.git && cd syncreader/server
+cp .env.example .env                          # then set INVITE_CODE and DOMAIN in it
+mkdir -m 700 data && sudo chown 1000 data     # the server runs as user 1000
+docker compose up -d
+```
+
+If you already run a web server on that machine, see [server/README.md](server/README.md#behind-your-own-web-server).
+
+**2. Build the app**
+
+Copy `app/.env.example` to `app/.env` and put your address in it, so nobody has to type it. Then follow [app/README.md](app/README.md).
+
+**3. Make your account**
+
+Open the app, choose "Create an account" and enter your invite code. Send the code to anyone else who may use your server. Everyone gets a library of their own.
+
+## What is where
+
+- `server/`: accounts, books and places. Plain Node, without any packages.
+- `app/`: the reader. TypeScript in a [Tauri](https://tauri.app) shell.
+
+## Licence
+
+[MIT](LICENSE). Books are displayed by [foliate-js](https://github.com/johnfactotum/foliate-js) (MIT, a changed copy is in `app/vendor`) and [PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0). The fonts are Literata, Golos Text, Source Sans 3 and PT Serif (SIL Open Font License).

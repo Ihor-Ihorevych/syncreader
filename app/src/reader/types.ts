@@ -1,0 +1,69 @@
+import type { Appearance } from '../appearance.ts'
+
+export interface TocItem { label: string; depth: number; target: string }
+
+export interface Move {
+  locator: string
+  fraction: number
+  /** Chapter name or page number. */
+  label: string
+  /** True only if the reader moved, rather than the app or a new layout. Only these moves are saved. */
+  byReader: boolean
+}
+
+export interface ViewHandlers {
+  onMove: (move: Move) => void
+  onTap: (zone: 'left' | 'middle' | 'right') => void
+  onKey: (event: KeyboardEvent) => void
+  /** A link to another spot in the book, such as a footnote. */
+  onLink: (target: string) => void
+  onExternalLink: (url: string) => void
+}
+
+/** What the reading screen needs from a page view, whatever the format. */
+export interface ReaderView {
+  readonly element: HTMLElement
+  readonly toc: TocItem[]
+  /** Shows the book at `locator`, or near `fraction` if the locator cannot be found. */
+  open(locator: string | null, fraction: number): Promise<void>
+  next(): Promise<void>
+  prev(): Promise<void>
+  /** Moves without counting as reading. */
+  show(locator: string): Promise<void>
+  goToFraction(fraction: number): Promise<void>
+  goToTarget(target: string): Promise<void>
+  apply(appearance: Appearance): void
+  destroy(): void
+}
+
+/** The parts of a foliate-js book that this app uses or provides. */
+export interface FlowBook {
+  metadata?: { title?: unknown; author?: unknown; language?: unknown }
+  sections: { id: unknown; load: () => unknown; createDocument: () => unknown; size: number; linear?: string }[]
+  toc?: FlowTocItem[] | null
+  rendition?: { layout?: string }
+  getCover?: () => Promise<Blob | null> | Blob | null
+  resolveHref: (href: string) => unknown
+  splitTOCHref?: (href: string) => unknown
+  getTOCFragment?: (doc: Document, id: unknown) => unknown
+  isExternal?: (href: string) => boolean
+  destroy?: () => void
+}
+export interface FlowTocItem { label?: string; href?: string; subitems?: FlowTocItem[] | null }
+
+/** A book made of fixed pages, such as a PDF. Pages are numbered from 1. */
+export interface PageSource {
+  count: number
+  toc: TocItem[]
+  title: string | null
+  author: string | null
+  size(page: number): Promise<{ width: number; height: number }>
+  render(page: number, canvas: HTMLCanvasElement, scale: number): { done: Promise<void>; cancel: () => void }
+  destroy(): void
+}
+
+export function zoneOf(x: number, element: HTMLElement) {
+  const { left, width } = element.getBoundingClientRect()
+  const at = (x - left) / width
+  return at < 0.3 ? 'left' : at > 0.7 ? 'right' : 'middle'
+}

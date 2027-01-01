@@ -1,0 +1,102 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { zipSync } from 'fflate'
+import { epub, fb2, pdf, toBytes, words } from './books.ts'
+import { setup, startBrowser, stopBrowser, until } from './devices.ts'
+
+before(startBrowser)
+after(stopBrowser)
+
+test('FB2 opens plain, zipped and damaged', async t => {
+  const pc = await (await setup(t)).device('PC')
+  const plain = toBytes(fb2({ title: 'Простая', body: '<section><p>Обычный текст</p></section>' }), 'windows-1251')
+  await pc.add('a.fb2', plain)
+  await pc.openBook('Простая')
+  assert.match(await pc.inBook(doc => doc.body.textContent!), /Обычный текст/)
+  await pc.back()
+  await pc.add('b.fb2.zip', Buffer.from(zipSync({ 'b.fb2': toBytes(fb2({ title: 'Сжатая' }), 'windows-1251') })))
+  await pc.openBook('Сжатая')
+  await pc.back()
+  await pc.add('c.fb2', fb2({ title: 'Сломанная', encoding: 'utf-8', body: '<section><p>Рок & ролл&nbsp;жив, 1 < 2</p></section>' }).replace(/ xmlns:l="[^"]+"/, ''))
+  await pc.openBook('Сломанная')
+  assert.match(await pc.inBook(doc => doc.body.textContent!), /Рок & ролл\u00a0жив, 1 < 2/)
+  assert.deepEqual(pc.errors, [])
+})
+
+test('EPUB opens, without running its scripts or calling the internet', async t => {
+  const pc = await (await setup(t)).device('PC', { theme: 'dark' })
+  const outside: string[] = []
+  pc.page.on('response', r => { if (r.url().includes('tracker')) outside.push(r.url()) })
+  await pc.add('x.epub', epub())
+  await pc.openBook('Тестовий EPUB')
+  await pc.press('ArrowRight')
+  assert.equal(await pc.page.evaluate(() => (window as any).hacked), undefined)
+  assert.deepEqual(outside, [])
+  assert.deepEqual(await pc.inBook(doc => {
+    const { color, backgroundColor } = doc.defaultView!.getComputedStyle(doc.querySelector('p')!)
+    return [color, backgroundColor]
+  }), ['rgb(198, 207, 202)', 'rgba(0, 0, 0, 0)'])
+})
+
+test('TXT in an old encoding gets chapters', async t => {
+  const pc = await (await setup(t)).device('PC')
+  await pc.add('Старая_книга.txt', toBytes(`Глава 1\r\n${words(900)}\r\nГлава 2\r\n${words(900)}`, 'ibm866'))
+  await pc.openBook('Старая книга')
+  await pc.page.getByRole('button', { name: 'Contents' }).click()
+  await pc.page.getByRole('button', { name: 'Глава 2' }).click()
+  await pc.settle()
+  assert.equal(await pc.inBook(doc => doc.querySelector('h2')!.textContent), 'Глава 2')
+})
+
+test('PDF shows the page asked for, syncs it, and follows the contents', async t => {
+  const { device, placeOnServer } = await setup(t)
+  const pc = await device('PC'), phone = await device('Phone')
+  await pc.add('doc.pdf', pdf(60))
+  await pc.openBook('doc')
+  for (let i = 0; i < 12; i++) await pc.page.keyboard.press('ArrowRight') // faster than pages can be drawn
+  await pc.page.getByLabel('Page 13', { exact: true }).waitFor()
+  await pc.page.waitForTimeout(300)
+  assert.equal(await pc.page.locator('.page-view canvas').getAttribute('aria-label'), 'Page 13')
+  await until(() => placeOnServer()?.locator === 'page:13', 'the page to be saved')
+  await phone.comeBack()
+  await phone.openBook('doc')
+  await phone.page.getByText('Page 13 of 60').waitFor({ state: 'attached' })
+  await pc.page.getByRole('button', { name: 'Contents' }).click()
+  await pc.page.getByRole('button', { name: 'Twentieth' }).click()
+  await pc.page.getByLabel('Page 20', { exact: true }).waitFor()
+  // Something must really have been drawn, not just a white sheet.
+  const ink = await pc.page.locator('.page-view canvas').evaluate((c: HTMLCanvasElement) =>
+    c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 0 && v < 100).length)
+  assert.ok(ink > 1000)
+  assert.deepEqual([...pc.errors, ...phone.errors], [])
+})
+
+test('files that are not books are refused by name, and good ones beside them are added', async t => {
+  const pc = await (await setup(t)).device('PC')
+  await pc.page.locator('input[type=file]').setInputFiles([
+    { name: 'photo.txt', mimeType: '', buffer: Buffer.from([0xff, 0xd8, 0, 0, 1]) },
+    { name: 'good.txt', mimeType: '', buffer: Buffer.from('Привет') },
+  ])
+  await pc.toast("Couldn't add photo.txt: only FB2, EPUB, TXT and PDF files can be added").waitFor()
+  await pc.book('good').waitFor()
+  await pc.add('copy.txt', 'Привет')
+  await pc.toast('Already in your library').waitFor()
+})
+
+test('a footnote can be followed and left again without losing the place', async t => {
+  const { device, placeOnServer } = await setup(t)
+  const pc = await device('PC')
+  const body = `<section><p>${words(900)}</p><p>Слово<a l:href="#n1" type="note">[1]</a></p></section></body><body name="notes"><section id="n1"><p>Примечание</p></section>`
+  await pc.add('n.fb2', fb2({ body, encoding: 'utf-8' }))
+  await pc.openBook('Проверка')
+  await pc.slide(0.01)
+  const saved = await until(() => placeOnServer(), 'the place')
+  await pc.inBook(doc => doc.querySelector<HTMLElement>('a[href]')!.click())
+  await pc.settle()
+  assert.match(await pc.inBook(doc => doc.body.textContent!), /Примечание/)
+  await pc.toast('Followed a link').getByRole('button', { name: 'Go back' }).click()
+  await pc.settle()
+  await pc.page.waitForTimeout(1200)
+  assert.deepEqual(placeOnServer(), saved)
+  assert.equal((await pc.where()).chapter, 0)
+})

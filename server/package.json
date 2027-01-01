@@ -1,0 +1,11 @@
+{
+  "name": "syncreader-server",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.js",
+    "test": "node --test --test-timeout=20000 \"test/*.test.js\""
+  }
+}

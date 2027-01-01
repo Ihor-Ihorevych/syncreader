@@ -1,0 +1,21 @@
+node_modules/
+data/
+*.log
+samples/
+dist/
+target/
+app/public/pdfjs/
+app/src-tauri/gen/schemas/
+*.jks
+keystore.properties
+# Books never belong in the repository
+*.fb2
+*.fb2.zip
+*.epub
+*.pdf
+*.djvu
+*.djv
+releases/
+.env
+.env.*
+!.env.example

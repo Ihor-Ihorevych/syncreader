@@ -1,0 +1,36 @@
+{
+  "name": "syncreader-app",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "assets": "node scripts/copy-pdfjs.mjs",
+    "dev": "npm run assets && vite",
+    "build": "npm run assets && tsc && vite build",
+    "test": "node --test --test-timeout=20000 \"test/*.test.ts\"",
+    "e2e": "node --test --test-timeout=60000 \"e2e/*.test.ts\"",
+    "tauri": "tauri",
+    "e2e:app": "node --test --test-timeout=90000 \"e2e/windows/*.test.ts\"",
+    "e2e:android": "node --test --test-timeout=110000 \"e2e/android/*.test.ts\""
+  },
+  "dependencies": {
+    "@fontsource-variable/golos-text": "^6.0.1",
+    "@fontsource-variable/literata": "^6.0.3",
+    "@fontsource-variable/source-sans-3": "^6.0.2",
+    "@fontsource/pt-serif": "^6.0.0",
+    "fflate": "^0.8.4",
+    "idb": "^8.0.4",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "fake-indexeddb": "^6.2.9",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

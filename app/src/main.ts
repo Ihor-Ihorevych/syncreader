@@ -1,0 +1,77 @@
+import { App, loadSession, saveSession, type Session } from './app.ts'
+import { FONT_FACES } from './appearance.ts'
+import { confirm, h, toast } from './ui/dom.ts'
+import { showLibrary } from './ui/library.ts'
+import { showLogin } from './ui/login.ts'
+import { showReader } from './ui/reader.ts'
+import './style.css'
+
+const root = document.getElementById('app')!
+document.head.append(h('style', {}, FONT_FACES))
+
+let leave: () => unknown = () => {}
+
+/** Each screen stops the one before it, and waits until it has saved everything. */
+async function go(show: () => () => unknown) {
+  const last = leave
+  leave = () => {}
+  await last()
+  leave = show()
+}
+
+function login(session: Session | null, notice?: string) {
+  void go(() => { showLogin(root, session, start, notice); return () => {} })
+}
+
+async function start(session: Session) {
+  const app = await App.open(session)
+  void navigator.storage?.persist?.()
+  let ended = false
+
+  const end = async (notice?: string) => {
+    if (ended) return
+    ended = true
+    removeEventListener('popstate', route)
+    const signedOut = { ...session, token: null }
+    saveSession(signedOut)
+    await leave()
+    leave = () => {}
+    app.close()
+    history.replaceState(null, '')
+    login(signedOut, notice)
+  }
+
+  // Opening a book is a step in the browser history, so the Back button and gesture close it.
+  const route = () => void go(() => {
+    const id = history.state?.book as string | undefined
+    return id
+      ? showReader(root, app, id, () => history.back())
+      : showLibrary(root, app, {
+        onOpen: book => { history.pushState({ book }, ''); route() },
+        onLogout: async () => {
+          const waiting = (await app.store.all()).some(b => b.pending || b.deleting || (b.hasFile && !b.onServer))
+          if (!await confirm('Log out?', waiting
+            ? 'Some changes have not reached the server yet. They stay on this device and sync when you log in again.'
+            : 'Your books stay on this device for when you log in again.', 'Log out')) return
+          void app.api.logout().catch(() => {})
+          await end()
+        },
+      })
+  })
+
+  app.addEventListener('change', () => {
+    if (app.sync.status === 'signed-out') void end('Please log in again. Your books and places are safe.')
+  })
+  addEventListener('popstate', route)
+  route()
+  app.syncAll()
+}
+
+addEventListener('unhandledrejection', event => {
+  console.error(event.reason)
+  if (event.reason?.name === 'QuotaExceededError') toast('This device has run out of space for books')
+})
+
+const session = loadSession()
+if (session?.token) start(session).catch(error => { console.error(error); login(session, 'Your library could not be opened. Try logging in again.') })
+else login(session)

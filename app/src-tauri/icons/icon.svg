@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <path d="M190 120q0-50 50-50h560q54 0 54 54v776q0 54-54 54H240q-50 0-50-50z" fill="#24483e"/>
+  <path d="M190 120q0-50 50-50h50v884h-50q-50 0-50-50z" fill="#183229"/>
+  <path d="M560 40h170v600l-85-76-85 76z" fill="#b3263a"/>
+  <path d="M560 40h42v562l-42 38z" fill="#8f1c2d"/>
+</svg>
