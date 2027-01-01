@@ -1,4 +1,5 @@
-import { AuthError, RefusedError, type Api, type Friends } from './api.ts'
+import { AuthError, RefusedError, type Api, type Friends, type Reader } from './api.ts'
+import type { Notes } from './notes.ts'
 import type { Book, Place, Store } from './store.ts'
 
 export type Status = 'synced' | 'offline' | 'signed-out'
@@ -32,6 +33,11 @@ export class Sync {
 
   /** Null until the server has answered, or if it is too old to know friends. */
   friends: Friends | null = null
+  /** Whether friends and this account see each other's progress. Null if the server cannot do that. */
+  showsProgress: boolean | null = null
+  /** How far friends are, by book. */
+  readers = new Map<string, Reader[]>()
+  notes: Notes | null = null
   #caughtUp = false
 
   constructor(store: Store, api: Api, handlers: Handlers = {}) {
@@ -46,7 +52,8 @@ export class Sync {
     const known = new Set((await this.#store.all()).filter(b => b.onServer).map(b => b.id))
     const remote = await this.#api.library()
     const overtaken = new Map<string, Place>()
-    for (const { position, ...book } of remote.books) {
+    this.readers = new Map(remote.books.map(b => [b.id, b.readers ?? []]))
+    for (const { position, readers: _, ...book } of remote.books) {
       const old = await this.#store.get(book.id)
       if (old?.deleting) continue
       if (!old || !old.onServer || old.name !== book.name || old.addedAt !== book.addedAt || (old.from ?? null) !== (book.from ?? null)) {
@@ -68,6 +75,8 @@ export class Sync {
     // Said only here: `transfer` may have had nothing to send, which proves nothing.
     this.status = 'synced'
     this.friends = remote.friends ?? null
+    this.showsProgress = remote.progress ?? null
+    await this.notes?.exchange(remote.notes)
     this.#caughtUp = true
   }))
 

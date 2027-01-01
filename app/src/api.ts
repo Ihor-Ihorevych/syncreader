@@ -1,14 +1,17 @@
+import type { Note, RemoteNote, Reply } from './notes.ts'
 import type { Place } from './store.ts'
 
 export class AuthError extends Error {}
 /** The server answered, but refused the request. */
 export class RefusedError extends Error {}
 
-export interface RemoteBook { id: string; name: string; size: number; addedAt: number; position: Place | null; from?: string | null }
+export interface RemoteBook { id: string; name: string; size: number; addedAt: number; position: Place | null; from?: string | null; readers?: Reader[] }
+/** How far a friend is in a book. */
+export interface Reader { name: string; fraction: number }
 /** Names: friends, people who invited this account, and people it invited. */
 export interface Friends { friends: string[]; received: string[]; sent: string[] }
 /** Older servers know nothing of friends. */
-export interface RemoteLibrary { books: RemoteBook[]; deleted: string[]; friends?: Friends }
+export interface RemoteLibrary { books: RemoteBook[]; deleted: string[]; friends?: Friends; notes?: number; progress?: boolean }
 
 const QUICK = 15_000
 /** The server sends something every 25 seconds, so a longer silence means the connection is dead. */
@@ -92,6 +95,42 @@ export class Api {
 
   async share(id: string, name: string) {
     await this.#call('PUT', `/books/${id}/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) })
+  }
+
+  async showProgress(on: boolean) {
+    await this.#call(on ? 'PUT' : 'DELETE', '/progress', { signal: AbortSignal.timeout(QUICK) })
+  }
+
+  async notes(): Promise<{ rev: number; notes: RemoteNote[]; deleted: string[] }> {
+    return (await this.#call('GET', '/notes', { signal: AbortSignal.timeout(QUICK) })).json()
+  }
+
+  /** The answer holds the newest edit, or null if the note was deleted. */
+  async saveNote({ id, book, locator, fraction, quote, text, color, editedAt }: Note): Promise<{ accepted: boolean; note: RemoteNote | null }> {
+    const body = JSON.stringify({ book, locator, fraction, quote, text, color, ageMs: Math.max(0, Date.now() - editedAt) })
+    return (await this.#call('PUT', `/notes/${id}`, { body, signal: AbortSignal.timeout(QUICK) })).json()
+  }
+
+  async deleteNote(id: string) {
+    await this.#call('DELETE', `/notes/${id}`, { signal: AbortSignal.timeout(QUICK) }, [404])
+  }
+
+  /** The friend gets the book as well, unless they have it. */
+  async shareNote(id: string, name: string) {
+    await this.#call('PUT', `/notes/${id}/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) })
+  }
+
+  async unshareNote(id: string, name: string) {
+    await this.#call('DELETE', `/notes/${id}/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) }, [404])
+  }
+
+  async reply(note: string, { id, text, at }: Reply) {
+    const body = JSON.stringify({ text, ageMs: Math.max(0, Date.now() - at) })
+    await this.#call('PUT', `/notes/${note}/replies/${id}`, { body, signal: AbortSignal.timeout(QUICK) }, [404])
+  }
+
+  async removeReply(note: string, id: string) {
+    await this.#call('DELETE', `/notes/${note}/replies/${id}`, { signal: AbortSignal.timeout(QUICK) }, [404])
   }
 
   /** `last` lets the request finish even if the app is being closed. */

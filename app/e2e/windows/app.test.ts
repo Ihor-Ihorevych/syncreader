@@ -59,6 +59,20 @@ test('the Windows app reads, syncs, and remembers after a restart', async t => {
     return lines > 1.5
   })}`)
   await until(() => server.db.prepare('SELECT 1 FROM positions').get(), 'the place to reach the server')
+  await pc.page.evaluate(() => {
+    const { range } = (document.querySelector('foliate-view') as any).lastLocation, doc = range.startContainer.ownerDocument
+    const p = [...doc.querySelectorAll('p')].find((p: any) => range.comparePoint(p.firstChild, 0) === 0) as any
+    doc.getSelection().setBaseAndExtent(p.firstChild, 0, p.firstChild, 20)
+  })
+  await pc.page.getByRole('button', { name: 'Comment' }).click()
+  await pc.page.getByLabel('Comment').fill('Из приложения')
+  await pc.page.getByRole('button', { name: 'Save' }).click()
+  await until(() => server.db.prepare("SELECT 1 FROM notes WHERE text = 'Из приложения'").get(), 'the note to reach the server')
+  await pc.openPanel('Notes')
+  const [saved] = await Promise.all([pc.page.waitForEvent('download'), pc.page.getByRole('button', { name: 'Save as text file' }).click()])
+  assert.match(saved.suggestedFilename(), /notes\.txt$/)
+  await saved.cancel()
+  await pc.page.getByRole('button', { name: 'Done' }).click()
   await pc.back()
   const outside: string[] = []
   pc.page.on('response', r => { if (r.url().includes('tracker')) outside.push(r.url()) })

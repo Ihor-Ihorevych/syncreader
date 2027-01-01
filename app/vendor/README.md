@@ -4,6 +4,7 @@
 - `paginator.js`: the `userActed` field. Without it, the first scroll after opening a book could be ignored and the place not saved.
 - `paginator.js`: a tap no longer counts as a swipe. Together with turning the page on tap, it skipped a chapter.
 - `paginator.js`: after a jump to a share of a chapter, the text shown stays put when fonts load or the layout changes.
+- `paginator.js`: on a touch screen, stretching a selection no longer drags the page along.
 - `paginator.js`: nothing is laid out while a chapter is still loading, which failed when the window or the settings changed at that moment.
 
 Saved places point into the pages this library builds. Before updating it, check that old places still open correctly.

@@ -55,6 +55,12 @@ export function showFriends(parent: HTMLElement, app: App) {
     } catch (reason) { error.textContent = messageOf(reason) }
     submit.disabled = false
   } }, h('label', { className: 'field' }, h('span', {}, 'Nickname'), nickname), submit, error)
+  const progress = h('input', { type: 'checkbox', checked: app.sync.showsProgress, onChange: async () => {
+    progress.disabled = true
+    try { await app.api.showProgress(progress.checked); await app.sync.refresh() }
+    catch (reason) { progress.checked = !progress.checked; toast(messageOf(reason)) }
+    progress.disabled = false
+  } })
 
   const group = (title: string, names: string[], buttons: (name: string) => Node[]) =>
     names.length ? [h('h3', {}, title), ...names.map(name => row(name, ...buttons(name)))] : []
@@ -65,7 +71,8 @@ export function showFriends(parent: HTMLElement, app: App) {
       ...group('Waiting for an answer', sent, name => [remove(app, name, 'Cancel')]),
     ]
     return groups.length ? groups : [h('p', {}, 'No friends yet. Type the nickname of someone who uses this server.')]
-  }, form)
+  }, form, ...app.sync.showsProgress === null ? [] : [h('label', { className: 'toggle' }, progress,
+    h('span', {}, 'Show friends how far I am in books they have too, and see the same of those who show it'))])
 }
 
 export function showShare(parent: HTMLElement, app: App, book: Book, title: string) {

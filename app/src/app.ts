@@ -1,4 +1,5 @@
 import { Api, AuthError } from './api.ts'
+import { Notes, NoteStore, type Note } from './notes.ts'
 import { Store, type Book } from './store.ts'
 import { Sync, type PlaceEvent } from './sync.ts'
 
@@ -19,12 +20,14 @@ export class App extends EventTarget {
   api: Api
   store: Store
   sync: Sync
+  notes: Notes
+  #noteStore: NoteStore
   #stop = new AbortController()
   #soon: ReturnType<typeof setTimeout> | undefined
   #retry: ReturnType<typeof setInterval>
   #live: AbortController | null = null
 
-  private constructor(session: Session, store: Store) {
+  private constructor(session: Session, store: Store, noteStore: NoteStore) {
     super()
     this.session = session
     this.store = store
@@ -33,6 +36,12 @@ export class App extends EventTarget {
       onPlace: event => this.dispatchEvent(new CustomEvent<PlaceEvent>('place', { detail: event })),
       onShared: book => this.dispatchEvent(new CustomEvent<Book>('shared', { detail: book })),
       onChange: () => this.dispatchEvent(new Event('change')),
+    })
+    this.#noteStore = noteStore
+    this.notes = this.sync.notes = new Notes(noteStore, this.api, {
+      onNews: note => this.dispatchEvent(new CustomEvent<Note>('news', { detail: note })),
+      onChange: () => this.dispatchEvent(new Event('change')),
+      onEdit: () => this.syncSoon(300),
     })
     const { signal } = this.#stop
     addEventListener('online', () => this.syncAll(), { signal })
@@ -46,7 +55,8 @@ export class App extends EventTarget {
   }
 
   static async open(session: Session) {
-    return new App(session, await Store.open(`syncreader:${session.server}:${session.username.toLowerCase()}`))
+    const name = `${session.server}:${session.username.toLowerCase()}`
+    return new App(session, await Store.open(`syncreader:${name}`), await NoteStore.open(`syncreader-notes:${name}`))
   }
 
   syncAll() {
@@ -80,5 +90,6 @@ export class App extends EventTarget {
     clearTimeout(this.#soon)
     clearInterval(this.#retry)
     this.store.close()
+    this.#noteStore.close()
   }
 }

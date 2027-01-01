@@ -1,5 +1,6 @@
 import type { Appearance } from '../appearance.ts'
-import { zoneOf, type PageSource, type ReaderView, type TocItem, type ViewHandlers } from './types.ts'
+import { excerpt, findAll } from './find.ts'
+import { zoneOf, type Hit, type PageSource, type ReaderView, type TocItem, type ViewHandlers } from './types.ts'
 
 const MAX_PIXELS = 16_000_000
 
@@ -56,6 +57,18 @@ export class PageView implements ReaderView {
   apply(appearance: Appearance) {
     this.#appearance = appearance
     void this.#draw()
+  }
+
+  // The pages are pictures, so nothing in them can be selected or marked.
+  setMarks() {}
+  deselect() {}
+  isLow() { return false }
+
+  async *search(query: string): AsyncGenerator<Hit[]> {
+    for (let page = 1; page <= this.#source.count; page++) {
+      const text = await this.#source.text(page)
+      yield findAll(text, query).map(span => ({ locator: `page:${page}`, ...excerpt(text, span) }))
+    }
   }
 
   destroy() {

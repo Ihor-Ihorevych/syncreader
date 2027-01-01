@@ -4,6 +4,7 @@ import { ACCEPT, detailsOf, kindOf, openBook } from '../formats.ts'
 import type { Book } from '../store.ts'
 import { hashOf } from '../sync.ts'
 import { invitations, showFriends, showShare } from './friends.ts'
+import { newNotes } from './notes.ts'
 import { updates } from '../updates.ts'
 import { ago, confirm, h, messageOf, percent, toast } from './dom.ts'
 
@@ -21,7 +22,7 @@ const lastUsed = (book: Book) => Math.max(book.place?.readAt ?? 0, book.addedAt)
 export const titleOf = (book: Book) => book.title ?? book.name.replace(/\.(fb2\.zip|fbz|zip|fb2|epub|txt|pdf)$/i, '').replaceAll('_', ' ')
 
 /** Shows the library and returns a function that stops it. */
-export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: { onOpen: (id: string) => void; onLogout: () => void }) {
+export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: { onOpen: (id: string, panel?: 'notes') => void; onLogout: () => void }) {
   let query = ''
   let sort = (localStorage.getItem('sort') ?? 'recent') as keyof typeof SORTS
   const covers = new Map<string, string>()
@@ -90,6 +91,8 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
       : book.place ? `${percent(book.place.fraction)} read`
       : book.hasFile ? 'Not started' : 'Not on this device yet'
 
+  const readers = (book: Book) => (app.sync.readers.get(book.id) ?? []).map(({ name, fraction }) => `${name} is at ${percent(fraction)}`).join(', ')
+
   function menu(book: Book) {
     const id = `menu-${book.id}`
     const act = (work: () => Promise<unknown>) => async () => {
@@ -121,17 +124,17 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
   let shownState = ''
   async function render() {
     const turn = ++rendering
-    const all = await app.store.list()
+    const all = await app.store.list(), unread = await app.notes.unread()
     const urls = new Map(await Promise.all(all.map(async b => [b.id, await coverUrl(b.id)] as const)))
     // A newer render started meanwhile, or a menu is open and would be torn down.
     if (turn !== rendering || stop.signal.aborted || content.querySelector(':popover-open')) return
     // Syncing often changes nothing. Rebuilding then would only steal the keyboard focus.
-    const state = JSON.stringify([all, query, sort, app.sync.status, [...app.sync.problems], app.sync.friends])
+    const state = JSON.stringify([all, query, sort, app.sync.status, [...app.sync.problems], app.sync.friends, unread, [...app.sync.readers]])
     if (state === shownState) return
     shownState = state
 
     friends.hidden = !app.sync.friends
-    invited.replaceChildren(...invitations(app))
+    invited.replaceChildren(...invitations(app), ...newNotes(unread, all, titleOf, id => onOpen(id, 'notes')))
     status.textContent = { synced: '', offline: 'Offline. Changes will sync later.', 'signed-out': 'Logged out' }[app.sync.status]
     if (!all.length) {
       content.replaceChildren(h('div', { className: 'empty' },
@@ -152,13 +155,15 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
           h('h2', {}, titleOf(current)),
           current.author && h('p', {}, current.author),
           h('p', { className: 'stopped' }, `You stopped at ${percent(current.place!.fraction)} on ${current.place!.device}, ${ago(current.place!.readAt)}.`),
+          readers(current) && h('p', { className: 'friends-at' }, `${readers(current)}.`),
           h('button', { className: 'button primary', onClick: () => onOpen(current.id) }, 'Continue reading'))) : '',
       h('div', { className: 'shelf-bar' }, h('h2', {}, all.length === 1 ? '1 book' : `${all.length} books`), search, sorter),
       shown.length ? h('ul', { className: 'shelf' }, shown.map(book => h('li', {},
         h('button', { className: 'book', onClick: () => onOpen(book.id), title: titleOf(book) },
           cover(book, urls.get(book.id)),
           h('span', { className: 'book-title' }, titleOf(book)),
-          h('span', { className: 'book-note' }, progress(book))),
+          h('span', { className: 'book-note' }, progress(book)),
+          readers(book) && h('span', { className: 'book-note' }, readers(book))),
         menu(book))))
         : h('p', { className: 'nothing' }, `Nothing matches "${search.value.trim()}".`))
     if (focused) search.focus()

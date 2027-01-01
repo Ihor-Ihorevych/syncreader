@@ -7,6 +7,8 @@ A book reader for Windows and Android that remembers your page across devices, w
 - **Formats:** FB2 (also zipped), EPUB, TXT (also in old Cyrillic encodings) and PDF.
 - **Sync:** books and places. With two devices open, one follows the other within about a second. Reading offline works and is synced later.
 - **Friends:** invite people on your server by nickname and share books with them. Everyone keeps their own place.
+- **Notes:** mark text, write comments, and share a single one with a friend, who can reply. Notes further on than a friend has read stay hidden until they get there.
+- **Search:** in every kind of book, PDF too.
 - **Look:** colours, fonts, text size, spacing and margins; turning pages or scrolling.
 - **Private:** your books stay on your server and your devices. New accounts need your invite code.
 

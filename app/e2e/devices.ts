@@ -121,7 +121,7 @@ export function tools(page: Page, errors: string[]) {
     await page.locator('.reader-bottom input').evaluate((input: HTMLInputElement, f) => { input.value = String(f); input.dispatchEvent(new Event('change')) }, fraction)
     await settle()
   }
-  const openPanel = async (name: 'Appearance' | 'Contents') => {
+  const openPanel = async (name: 'Appearance' | 'Contents' | 'Notes') => {
     if (!await page.locator('.reader.bars').count()) await page.keyboard.press('Enter')
     await page.getByRole('button', { name }).click()
   }

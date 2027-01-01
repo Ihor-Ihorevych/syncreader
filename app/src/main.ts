@@ -1,5 +1,6 @@
 import { App, loadSession, saveSession, type Session } from './app.ts'
 import { FONT_FACES } from './appearance.ts'
+import type { Note } from './notes.ts'
 import type { Book } from './store.ts'
 import { confirm, h, toast } from './ui/dom.ts'
 import { showLibrary, titleOf } from './ui/library.ts'
@@ -60,11 +61,11 @@ async function start(session: Session) {
   const route = () => void go(() => {
     const id = history.state?.book as string | undefined
     return id
-      ? showReader(root, app, id, () => history.back())
+      ? showReader(root, app, id, () => history.back(), history.state.panel)
       : showLibrary(root, app, {
-        onOpen: book => { history.pushState({ book }, ''); route() },
+        onOpen: open,
         onLogout: async () => {
-          const waiting = (await app.store.all()).some(b => b.pending || b.deleting || (b.hasFile && !b.onServer))
+          const waiting = (await app.store.all()).some(b => b.pending || b.deleting || (b.hasFile && !b.onServer)) || await app.notes.waiting()
           if (!await confirm('Log out?', waiting
             ? 'Some changes have not reached the server yet. They stay on this device and sync when you log in again.'
             : 'Your books stay on this device for when you log in again.', 'Log out')) return
@@ -72,6 +73,15 @@ async function start(session: Session) {
           await end()
         },
       })
+  })
+
+  const open = (book: string, panel?: 'notes') => { history.pushState({ book, panel }, ''); route() }
+  app.addEventListener('news', async event => {
+    const note = (event as CustomEvent<Note>).detail
+    const book = await app.store.get(note.book)
+    if (!book || ended || !history.state?.book) return // the library shows it by itself
+    const title = titleOf(book), by = note.replies.findLast(r => r.by)?.by
+    toast(note.by && !note.replies.some(r => r.by) ? `${note.by} shared a note in "${title}"` : `${by ?? note.by} replied to a note in "${title}"`)
   })
 
   app.addEventListener('change', () => {

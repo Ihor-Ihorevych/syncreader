@@ -37,6 +37,10 @@ export async function openPdf(file: Blob): Promise<PageSource> {
       const { width, height } = (await pdf.getPage(page)).getViewport({ scale: 1 })
       return { width, height }
     },
+    async text(page) {
+      const { items } = await (await pdf.getPage(page)).getTextContent()
+      return items.map(item => 'str' in item ? item.str + (item.hasEOL ? '\n' : '') : '').join('')
+    },
     render(page, canvas, scale) {
       let cancelled = false
       let render: pdfjs.RenderTask | undefined

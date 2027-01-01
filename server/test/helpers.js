@@ -9,6 +9,8 @@ import { createApp } from '../src/app.js'
 export const PASSWORD = 'correct horse'
 export const INVITE = 'kmpt-7w4x'
 export const NO_FRIENDS = { friends: [], received: [], sent: [] }
+/** What the library also says, for an account that uses none of it. */
+export const NOTHING_MORE = { friends: NO_FRIENDS, notes: 0, progress: false }
 export const sha256 = data => createHash('sha256').update(data).digest('hex')
 
 /** `close` runs first: Windows cannot delete files that are still open. */

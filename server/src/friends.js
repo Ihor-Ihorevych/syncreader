@@ -39,6 +39,30 @@ export class Friends {
       .run(userId, otherId).changes > 0
   }
 
+  showsProgress(userId) {
+    return !!this.#db.prepare('SELECT 1 FROM progress_shown WHERE user_id = ?').get(userId)
+  }
+
+  showProgress(userId, on) {
+    this.#db.prepare(on ? 'INSERT INTO progress_shown (user_id) VALUES (?) ON CONFLICT DO NOTHING' : 'DELETE FROM progress_shown WHERE user_id = ?').run(userId)
+  }
+
+  /** How far friends are in the books this account has too. Only among those who all show it. */
+  readers(userId) {
+    const books = new Map()
+    if (!this.showsProgress(userId)) return books
+    const rows = this.#db.prepare(`
+      SELECT p.book_id, p.fraction, u.username FROM friends f
+        JOIN users u ON u.id = CASE f.from_id WHEN ?1 THEN f.to_id ELSE f.from_id END
+        JOIN progress_shown s ON s.user_id = u.id
+        JOIN positions p ON p.user_id = u.id
+        JOIN books b ON b.user_id = u.id AND b.id = p.book_id AND NOT b.deleted
+        JOIN books mine ON mine.user_id = ?1 AND mine.id = p.book_id AND NOT mine.deleted
+      WHERE f.accepted AND ?1 IN (f.from_id, f.to_id) ORDER BY u.username COLLATE NOCASE`).all(userId)
+    for (const { book_id, username, fraction } of rows) books.set(book_id, [...books.get(book_id) ?? [], { name: username, fraction }])
+    return books
+  }
+
   areFriends(a, b) {
     return !!this.#db.prepare(
       'SELECT 1 FROM friends WHERE accepted AND ((from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1))').get(a, b)

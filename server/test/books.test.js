@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { NO_FRIENDS, startServer, sha256 } from './helpers.js'
+import { NOTHING_MORE, startServer, sha256 } from './helpers.js'
 
 const filesIn = (s, folder) => existsSync(join(s.dir, folder)) ? readdirSync(join(s.dir, folder)) : []
 const bytesOf = async res => Buffer.from(await res.arrayBuffer())
@@ -16,8 +16,8 @@ test('a book uploaded on one device downloads unchanged on another', async t => 
   assert.equal((await s.upload(await s.login('anna', 'PC'), data, 'Кобзар.fb2')).status, 201)
   const phone = await s.login('anna', 'Phone')
   assert.deepEqual(await s.library(phone), {
-    books: [{ id: sha256(data), name: 'Кобзар.fb2', size: 3_000_000, addedAt: s.clock.now, from: null, position: null }],
-    deleted: [], friends: NO_FRIENDS,
+    books: [{ id: sha256(data), name: 'Кобзар.fb2', size: 3_000_000, addedAt: s.clock.now, from: null, position: null, readers: [] }],
+    deleted: [], ...NOTHING_MORE,
   })
   const res = await s.call('GET', `/books/${sha256(data)}`, { token: phone })
   assert.equal(res.headers.get('content-length'), '3000000')
@@ -118,7 +118,7 @@ test('deleting everywhere removes the file and tells the other devices', async t
   const id = sha256('text')
   await s.upload(token, 'text')
   assert.equal((await s.call('DELETE', `/books/${id}`, { token })).status, 204)
-  assert.deepEqual(await s.library(token), { books: [], deleted: [id], friends: NO_FRIENDS })
+  assert.deepEqual(await s.library(token), { books: [], deleted: [id], ...NOTHING_MORE })
   assert.deepEqual(filesIn(s, 'books'), [])
   assert.equal((await s.call('DELETE', `/books/${id}`, { token })).status, 404)
   assert.equal((await s.upload(token, 'text', 'again.txt')).status, 201)

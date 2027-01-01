@@ -841,6 +841,8 @@ export class Paginator extends HTMLElement {
     #onTouchMove(e) {
         const state = this.#touchState
         if (state.pinched) return
+        // Stretching a selection must not drag the page along.
+        if (this.#view?.document?.getSelection()?.type === 'Range') return
         state.pinched = globalThis.visualViewport.scale > 1
         if (this.scrolled || state.pinched) return
         if (e.touches.length > 1) {

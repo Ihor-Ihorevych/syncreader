@@ -1,6 +1,7 @@
 import '../../vendor/foliate-js/view.js'
 import { bookCss, type Appearance } from '../appearance.ts'
-import { zoneOf, type FlowBook, type FlowTocItem, type ReaderView, type TocItem, type ViewHandlers } from './types.ts'
+import { excerpt, findAll, PageText } from './find.ts'
+import { zoneOf, type FlowBook, type FlowTocItem, type Hit, type Mark, type ReaderView, type TocItem, type ViewHandlers } from './types.ts'
 
 interface Renderer extends HTMLElement {
   userActed: boolean
@@ -8,7 +9,14 @@ interface Renderer extends HTMLElement {
   start: number
   end: number
   viewSize: number
+  getContents(): { index: number; doc: Document; overlayer?: Overlayer }[]
 }
+/** Draws over the text, and again whenever the layout changes. */
+interface Overlayer {
+  add(key: string, range: Range, draw: (rects: Iterable<DOMRect>) => SVGElement): void
+  remove(key: string): void
+}
+type Resolved = { index: number; anchor?: (doc: Document) => Element | Range | null } | null | undefined
 interface FoliateView extends HTMLElement {
   renderer: Renderer
   lastLocation: { cfi: string; fraction?: number; tocItem?: { label?: string } } | null
@@ -19,6 +27,47 @@ interface FoliateView extends HTMLElement {
   next(): Promise<void>
   prev(): Promise<void>
   close(): void
+  getCFI(index: number, range: Range): string
+  resolveNavigation(target: string): Resolved
+}
+
+const MAX_FOOTNOTE = 2000
+
+const hasSelection = (doc: Document) => {
+  const selection = doc.getSelection()
+  return selection?.type === 'Range' && !!selection.toString().trim()
+}
+
+/** Links that look like footnotes: marked as such, raised, or just a number or a star. */
+const isNoteLink = (a: HTMLAnchorElement) =>
+  (a.getAttributeNS('http://www.idpf.org/2007/ops', 'type') ?? '').includes('noteref') || !!a.closest('sup') || !!a.querySelector('sup')
+  || /^[[({*]?\s*(\d{1,4}|\*{0,3})\s*[\])}*]?$/.test(a.textContent.trim())
+
+/** The marked words. If they are not where they were, for example after a change in how books are shown, looks for them. */
+function rangeOf(doc: Document, { anchor }: NonNullable<Resolved>, quote: string) {
+  const same = (a: string, b: string) => a.replace(/\s/g, '').startsWith(b.replace(/\s/g, ''))
+  let range: Range | null = null
+  try { const found = anchor?.(doc); if (found && 'toString' in found && 'cloneRange' in found) range = found } catch { /* looked for below */ }
+  if (range && same(range.toString(), quote)) return range
+  const page = new PageText(doc.body), [span] = findAll(page.text, quote)
+  return span ? page.range(span) : null
+}
+
+const svg = (tag: string, attributes: Record<string, string | number>) => {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value))
+  return element
+}
+
+function drawMark(rects: Iterable<DOMRect>, { color, style, commented }: Mark) {
+  const group = svg('g', { fill: color, 'data-style': style })
+  const all = [...rects].filter(r => r.width > 0)
+  if (style !== 'line') for (const { left, top, width, height } of all)
+    group.append(svg('rect', { x: left, y: top, width, height, 'fill-opacity': style === 'hit' ? 0.45 : 0.32 }))
+  // Comments can be told from plain marks by their line.
+  if (style === 'line' || commented) for (const { left, bottom, width } of all)
+    group.append(svg('rect', { x: left, y: bottom - 2, width, height: 2 }))
+  return group as SVGElement
 }
 
 /** FB2, EPUB and TXT: text that is laid out to fit the screen. */
@@ -33,6 +82,10 @@ export class FlowView implements ReaderView {
   #lastWheel = 0
   /** Whether the page was at an end of the chapter when it last came to rest. */
   #edges = { start: false, end: false }
+  #marks: Mark[] = []
+  /** Set while a tap is handled: it put a selection away, or it was on marked text. */
+  #hadSelection = false
+  #onMarked = false
 
   constructor(book: FlowBook, appearance: Appearance, handlers: ViewHandlers) {
     this.#book = book
@@ -46,7 +99,16 @@ export class FlowView implements ReaderView {
     view.addEventListener('load', e => this.#onLoad((e as CustomEvent<{ doc: Document }>).detail.doc))
     view.addEventListener('link', e => {
       e.preventDefault()
-      this.#on.onLink((e as CustomEvent<{ href: string }>).detail.href)
+      const { a, href } = (e as CustomEvent<{ a: HTMLAnchorElement; href: string }>).detail
+      void (isNoteLink(a) ? this.#footnote(href) : Promise.resolve(null)).catch(() => null)
+        .then(text => text ? this.#on.onFootnote(text, href) : this.#on.onLink(href))
+    })
+    view.addEventListener('create-overlay', () => setTimeout(() => this.#drawMarks(this.#marks)))
+    view.addEventListener('show-annotation', e => {
+      const { value } = (e as CustomEvent<{ value: string }>).detail
+      if (!this.#marks.some(m => m.locator === value && m.style !== 'hit')) return
+      this.#onMarked = true
+      this.#on.onMark(value)
     })
     view.addEventListener('external-link', e => {
       e.preventDefault()
@@ -86,6 +148,51 @@ export class FlowView implements ReaderView {
     for (const [name, value] of Object.entries(attributes))
       if (renderer.getAttribute(name) !== value) renderer.setAttribute(name, value)
     renderer.setStyles?.(bookCss(appearance))
+  }
+
+  setMarks(marks: Mark[]) {
+    const old = this.#marks
+    this.#marks = marks
+    const overlayer = this.element.renderer?.getContents()[0]?.overlayer
+    for (const { locator } of old) overlayer?.remove(locator)
+    this.#drawMarks(marks)
+  }
+
+  #drawMarks(marks: Mark[]) {
+    const [shown] = this.element.renderer?.getContents() ?? []
+    if (!shown?.overlayer) return
+    for (const mark of marks) {
+      const resolved = this.element.resolveNavigation(mark.locator)
+      if (resolved?.index !== shown.index) continue
+      const range = rangeOf(shown.doc, resolved, mark.quote)
+      if (range) shown.overlayer.add(mark.locator, range, rects => drawMark(rects, mark))
+    }
+  }
+
+  isLow(locator: string) {
+    const [shown] = this.element.renderer?.getContents() ?? [], resolved = this.element.resolveNavigation(locator)
+    if (!shown || resolved?.index !== shown.index) return false
+    const box = resolved.anchor?.(shown.doc)?.getBoundingClientRect(), { top } = shown.doc.defaultView!.frameElement!.getBoundingClientRect()
+    return !!box && top + box.bottom > innerHeight / 2
+  }
+
+  deselect() { this.element.renderer?.getContents()[0]?.doc.getSelection()?.removeAllRanges() }
+
+  async *search(query: string): AsyncGenerator<Hit[]> {
+    for (const [index, section] of this.#book.sections.entries()) {
+      const page = new PageText(((await section.createDocument()) as Document).body)
+      yield findAll(page.text, query).map(span => ({ locator: this.element.getCFI(index, page.range(span)), ...excerpt(page.text, span) }))
+      await new Promise(resolve => setTimeout(resolve)) // lets the page react in between
+    }
+  }
+
+  async #footnote(href: string) {
+    const resolved = this.#book.resolveHref(href)
+    if (!resolved) return null
+    const target = resolved.anchor?.(await this.#book.sections[resolved.index].createDocument() as Document)
+    const element = target && 'closest' in target ? target.closest('li, p, aside, dd, td, div, section') : null
+    const text = element ? new PageText(element).text.trim() : ''
+    return text.length <= MAX_FOOTNOTE ? text : null
   }
 
   destroy() {
@@ -139,6 +246,15 @@ export class FlowView implements ReaderView {
   }
 
   #onLoad(doc: Document) {
+    let timer: ReturnType<typeof setTimeout>
+    doc.addEventListener('selectionchange', () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => this.#onSelection(doc), 200)
+    })
+    doc.addEventListener('pointerdown', () => {
+      this.#hadSelection = hasSelection(doc)
+      this.#onMarked = false
+    })
     doc.addEventListener('wheel', e => this.#onWheel(e), { passive: true })
     doc.addEventListener('touchmove', () => this.#setActing(true), { passive: true })
     let touchY = 0, swiping = false
@@ -158,9 +274,30 @@ export class FlowView implements ReaderView {
       this.#on.onKey(e)
     })
     doc.addEventListener('click', e => {
-      if ((e.target as Element).closest?.('a[href]') || doc.getSelection()?.type === 'Range') return
+      if ((e.target as Element).closest?.('a[href]') || hasSelection(doc)) return
+      if (this.#hadSelection) return this.#on.onSelect(null)
       const frame = doc.defaultView!.frameElement!.getBoundingClientRect()
-      this.#on.onTap(zoneOf(frame.left + e.clientX, this.element))
+      const zone = zoneOf(frame.left + e.clientX, this.element)
+      setTimeout(() => { if (!this.#onMarked) this.#on.onTap(zone) }) // the marks hear of the same tap
+    })
+  }
+
+  #onSelection(doc: Document) {
+    const [shown] = this.element.renderer?.getContents() ?? []
+    if (shown?.doc !== doc) return
+    if (!hasSelection(doc)) return this.#on.onSelect(null)
+    const selection = doc.getSelection()!, range = selection.getRangeAt(0)
+    const rects = [...range.getClientRects()], frame = doc.defaultView!.frameElement!.getBoundingClientRect()
+    const view = this.element.getBoundingClientRect()
+    // Only what is on this page: a selection may go on over the next ones.
+    const visible = rects.filter(r => frame.left + r.right > view.left && frame.left + r.left < view.right && frame.top + r.bottom > view.top && frame.top + r.top < view.bottom)
+    if (!visible.length) return
+    this.#on.onSelect({
+      locator: this.element.getCFI(shown.index, range), text: selection.toString().replace(/\s+/g, ' ').trim(),
+      box: {
+        top: frame.top + Math.min(...visible.map(r => r.top)), bottom: frame.top + Math.max(...visible.map(r => r.bottom)),
+        left: frame.left + Math.min(...visible.map(r => r.left)), right: frame.left + Math.max(...visible.map(r => r.right)),
+      },
     })
   }
 }

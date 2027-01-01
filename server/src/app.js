@@ -5,12 +5,14 @@ import { Accounts, InvalidError } from './accounts.js'
 import { Friends } from './friends.js'
 import { Library, MismatchError, TooLargeError } from './library.js'
 import { Live } from './live.js'
+import { Notes } from './notes.js'
 import { RateLimit } from './rate-limit.js'
 import { sendPage } from './web.js'
 
 const MAX_JSON = 64 * 1024
 const MAX_BOOK = 500 * 1024 * 1024
 const WINDOW_MS = 15 * 60_000
+const COLORS = ['yellow', 'green', 'blue', 'pink']
 /** Where the packaged Windows and Android apps load their pages from. */
 export const APP_ORIGINS = ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']
 
@@ -57,6 +59,7 @@ export function createApp({
   const accounts = new Accounts(db)
   const friends = new Friends(db)
   const library = new Library(db, dir, { now })
+  const notes = new Notes(db, { now })
   const live = new Live({ isValid: token => accounts.session(token), beatMs })
   const perAddress = new RateLimit({ max: 10, windowMs: WINDOW_MS, now })
   const perUsername = new RateLimit({ max: 50, windowMs: WINDOW_MS, now })
@@ -110,7 +113,12 @@ export function createApp({
   }
 
   function listBooks({ res, session }) {
-    send(res, 200, { ...library.list(session.userId), friends: friends.list(session.userId) })
+    const { books, deleted } = library.list(session.userId)
+    const readers = friends.readers(session.userId)
+    send(res, 200, {
+      books: books.map(b => ({ ...b, readers: readers.get(b.id) ?? [] })), deleted,
+      friends: friends.list(session.userId), notes: notes.rev(session.userId), progress: friends.showsProgress(session.userId),
+    })
   }
 
   async function putBook({ req, res, url, token, session, id }) {
@@ -175,6 +183,7 @@ export function createApp({
   function removeFriend({ res, token, session, id }) {
     const { other } = named(id)
     if (!other || !friends.remove(session.userId, other.id)) throw new HttpError(404, 'You are not friends')
+    notes.unshareAll(session.userId, other.id)
     live.changed(session.userId, token)
     live.changed(other.id)
     send(res, 204)
@@ -185,6 +194,64 @@ export function createApp({
     if (!other || !friends.areFriends(session.userId, other.id)) throw new HttpError(403, `You and ${name} are not friends`)
     if (!library.share(session.userId, other.id, id)) throw new HttpError(404, 'No such book')
     live.changed(other.id)
+    send(res, 204)
+  }
+
+  const showProgress = on => ({ res, token, session }) => {
+    friends.showProgress(session.userId, on)
+    live.changed(session.userId, token)
+    send(res, 204)
+  }
+
+  /** Tells everyone who sees a note, or says that there is no such note. */
+  function tell(audience, token) {
+    if (!audience) throw new HttpError(404, 'No such note')
+    for (const userId of audience) live.changed(userId, token)
+  }
+
+  const isAge = ageMs => Number.isFinite(ageMs) && ageMs >= 0 && ageMs <= now()
+
+  async function putNote({ req, res, token, session, id }) {
+    const { book, locator, fraction, quote, text, color, ageMs } = await readJson(req)
+    if (!/^[0-9a-f]{64}$/.test(book) || !isText(locator, 4096) || !(Number.isFinite(fraction) && fraction >= 0 && fraction <= 1)
+      || typeof quote !== 'string' || quote.length > 2000 || typeof text !== 'string' || text.length > 10_000
+      || !COLORS.includes(color) || !isAge(ageMs))
+      throw new HttpError(400, 'Invalid note')
+    const saved = notes.save(session.userId, id, { book, locator, fraction, quote, text, color, ageMs })
+    tell(saved?.audience, token)
+    send(res, 200, { accepted: saved.accepted, note: saved.note })
+  }
+
+  function deleteNote({ res, token, session, id }) {
+    tell(notes.remove(session.userId, id), token)
+    send(res, 204)
+  }
+
+  function shareNote({ res, token, session, id, second }) {
+    const book = notes.bookOf(session.userId, id)
+    if (!book) throw new HttpError(404, 'No such note')
+    const { name, other } = named(second)
+    if (!other || !friends.areFriends(session.userId, other.id)) throw new HttpError(403, `You and ${name} are not friends`)
+    if (!library.share(session.userId, other.id, book)) throw new HttpError(404, 'The book of this note is not on the server')
+    tell(notes.share(id, other.id), token)
+    send(res, 204)
+  }
+
+  function unshareNote({ res, token, session, id, second }) {
+    const { other } = named(second)
+    tell(other && notes.unshare(session.userId, id, other.id), token)
+    send(res, 204)
+  }
+
+  async function putReply({ req, res, token, session, id, second }) {
+    const { text, ageMs } = await readJson(req)
+    if (!isText(text, 5000) || !text.trim() || !isAge(ageMs)) throw new HttpError(400, 'Invalid reply')
+    tell(notes.reply(session.userId, id, second, { text, ageMs }), token)
+    send(res, 204)
+  }
+
+  function deleteReply({ res, token, session, id, second }) {
+    tell(notes.removeReply(session.userId, id, second), token)
     send(res, 204)
   }
 
@@ -202,6 +269,15 @@ export function createApp({
     ['PUT', /^\/api\/friends\/([^/]+)$/, inviteFriend],
     ['DELETE', /^\/api\/friends\/([^/]+)$/, removeFriend],
     ['PUT', /^\/api\/books\/([0-9a-f]{64})\/friends\/([^/]+)$/, shareBook],
+    ['PUT', /^\/api\/progress$/, showProgress(true)],
+    ['DELETE', /^\/api\/progress$/, showProgress(false)],
+    ['GET', /^\/api\/notes$/, ({ res, session }) => send(res, 200, notes.list(session.userId))],
+    ['PUT', /^\/api\/notes\/([0-9a-f-]{36})$/, putNote],
+    ['DELETE', /^\/api\/notes\/([0-9a-f-]{36})$/, deleteNote],
+    ['PUT', /^\/api\/notes\/([0-9a-f-]{36})\/friends\/([^/]+)$/, shareNote],
+    ['DELETE', /^\/api\/notes\/([0-9a-f-]{36})\/friends\/([^/]+)$/, unshareNote],
+    ['PUT', /^\/api\/notes\/([0-9a-f-]{36})\/replies\/([0-9a-f-]{36})$/, putReply],
+    ['DELETE', /^\/api\/notes\/([0-9a-f-]{36})\/replies\/([0-9a-f-]{36})$/, deleteReply],
   ]
 
   async function handle(req, res) {

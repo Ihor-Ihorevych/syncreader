@@ -17,8 +17,31 @@ export interface ViewHandlers {
   onKey: (event: KeyboardEvent) => void
   /** A link to another spot in the book, such as a footnote. */
   onLink: (target: string) => void
+  /** A footnote, short enough to show over the page. */
+  onFootnote: (text: string, target: string) => void
+  /** Text was selected, or no longer is. */
+  onSelect: (selected: Selected | null) => void
+  /** A tap on marked text. */
+  onMark: (locator: string) => void
   onExternalLink: (url: string) => void
 }
+
+export interface Selected {
+  locator: string
+  text: string
+  /** Where it is in the window. */
+  box: { top: number; bottom: number; left: number; right: number }
+}
+export interface Mark {
+  locator: string
+  /** The words it was put on, in case the locator no longer leads to them. */
+  quote: string
+  color: string
+  /** `line` is a friend's, `hit` a search result. */
+  style: 'mark' | 'line' | 'hit'
+  commented?: boolean
+}
+export interface Hit { locator: string; before: string; match: string; after: string }
 
 /** What the reading screen needs from a page view, whatever the format. */
 export interface ReaderView {
@@ -33,6 +56,12 @@ export interface ReaderView {
   goToFraction(fraction: number): Promise<void>
   goToTarget(target: string): Promise<void>
   apply(appearance: Appearance): void
+  setMarks(marks: Mark[]): void
+  /** Whether this spot is in the lower half of the screen. */
+  isLow(locator: string): boolean
+  /** The matches, one chapter or page at a time. */
+  search(query: string): AsyncGenerator<Hit[]>
+  deselect(): void
   destroy(): void
 }
 
@@ -43,7 +72,7 @@ export interface FlowBook {
   toc?: FlowTocItem[] | null
   rendition?: { layout?: string }
   getCover?: () => Promise<Blob | null> | Blob | null
-  resolveHref: (href: string) => unknown
+  resolveHref: (href: string) => { index: number; anchor?: (doc: Document) => Element | Range | null } | null | undefined
   splitTOCHref?: (href: string) => unknown
   getTOCFragment?: (doc: Document, id: unknown) => unknown
   isExternal?: (href: string) => boolean
@@ -58,6 +87,7 @@ export interface PageSource {
   title: string | null
   author: string | null
   size(page: number): Promise<{ width: number; height: number }>
+  text(page: number): Promise<string>
   render(page: number, canvas: HTMLCanvasElement, scale: number): { done: Promise<void>; cancel: () => void }
   destroy(): void
 }
