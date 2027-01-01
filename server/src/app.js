@@ -6,6 +6,7 @@ import { Friends } from './friends.js'
 import { Library, MismatchError, TooLargeError } from './library.js'
 import { Live } from './live.js'
 import { RateLimit } from './rate-limit.js'
+import { sendPage } from './web.js'
 
 const MAX_JSON = 64 * 1024
 const MAX_BOOK = 500 * 1024 * 1024
@@ -51,7 +52,7 @@ function send(res, status, body) {
 }
 
 export function createApp({
-  db, dir, now = Date.now, maxBook = MAX_BOOK, trustProxy = false, origins = APP_ORIGINS, log = console.error, beatMs, inviteCode = '',
+  db, dir, now = Date.now, maxBook = MAX_BOOK, trustProxy = false, origins = APP_ORIGINS, log = console.error, beatMs, inviteCode = '', webDir = '',
 }) {
   const accounts = new Accounts(db)
   const friends = new Friends(db)
@@ -225,6 +226,7 @@ export function createApp({
       if (!open && !session) throw new HttpError(401, 'Please log in')
       return handler({ req, res, url, token, session, id: match[1], second: match[2] })
     }
+    if (!url.pathname.startsWith('/api/') && await sendPage(req, res, webDir, url.pathname)) return
     throw new HttpError(404, 'Not found')
   }
 

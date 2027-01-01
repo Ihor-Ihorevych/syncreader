@@ -3,8 +3,10 @@ import { saveSession, type Session } from '../app.ts'
 import { field, newPassword } from './account.ts'
 import { h, messageOf } from './dom.ts'
 
+/** The web version always uses the server it came from. */
+const WEB = import.meta.env.MODE === 'web'
 const DEFAULT_SERVER = import.meta.env.VITE_SERVER ?? '' // from app/.env
-const DEFAULT_DEVICE = /Android/.test(navigator.userAgent) ? 'Phone' : 'PC'
+const DEFAULT_DEVICE = (/Android|iPhone/.test(navigator.userAgent) ? 'Phone' : 'PC') + (WEB ? ' browser' : '')
 
 export function showLogin(root: HTMLElement, last: Session | null, onDone: (session: Session) => void, notice = '') {
   let creating = false
@@ -24,7 +26,7 @@ export function showLogin(root: HTMLElement, last: Session | null, onDone: (sess
     event.preventDefault()
     const data = new FormData(form)
     const text = (name: string) => String(data.get(name)).trim()
-    const typed = text('server'), password = String(data.get('password'))
+    const typed = WEB ? location.origin : text('server'), password = String(data.get('password'))
     const server = (/^https?:\/\//.test(typed) ? typed : `https://${typed}`).replace(/\/+$/, '')
     error.textContent = ''
     if (creating && password !== data.get('repeat')) return void (error.textContent = 'The two passwords are different')
@@ -55,7 +57,7 @@ export function showLogin(root: HTMLElement, last: Session | null, onDone: (sess
         field('repeat', 'Repeat password', newPassword),
         field('code', 'Invite code', { autocomplete: 'off', autocapitalize: 'none', spellcheck: false, maxLength: 64 }),
       ] : [field('password', 'Password', { type: 'password', autocomplete: 'current-password' })],
-      device, address, error, submit, other)
+      device, ...WEB ? [] : [address], error, submit, other)
     form.querySelector<HTMLInputElement>(last && !creating ? '[name=password]' : '[name=username]')!.focus()
   }
   fill()

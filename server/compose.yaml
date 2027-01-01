@@ -10,7 +10,7 @@ services:
     environment:
       TRUST_PROXY: "1"
       INVITE_CODE: ${INVITE_CODE:-}
-    volumes: ["./data:/data"]
+    volumes: ["./data:/data", "./web:/web:ro"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

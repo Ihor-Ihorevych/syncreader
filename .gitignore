@@ -3,6 +3,8 @@ data/
 *.log
 samples/
 dist/
+dist-web/
+server/web/
 target/
 app/public/pdfjs/
 app/src-tauri/gen/schemas/

@@ -35,6 +35,8 @@ Download it from [Releases](https://github.com/Ihor-Ihorevych/syncreader/release
 
 Or build your own: copy `app/.env.example` to `app/.env` and put your address in it, so nobody has to type it. Then follow [app/README.md](app/README.md).
 
+You can also read in a browser at your server's address. See [Web version](server/README.md#web-version) to turn that on.
+
 **3. Make your account**
 
 Open the app, choose "Create an account" and enter your invite code. Send the code to anyone else who may use your server. Everyone gets a library of their own.

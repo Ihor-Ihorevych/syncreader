@@ -22,7 +22,17 @@ async function go(show: () => () => unknown) {
 }
 
 function login(session: Session | null, notice?: string) {
-  void go(() => { showLogin(root, session, start, notice); return () => {} })
+  void go(() => {
+    const waiting = new AbortController()
+    const done = (session: Session) => { waiting.abort(); return start(session) }
+    // Another browser tab logged in.
+    addEventListener('storage', () => {
+      const other = loadSession()
+      if (other?.token) void done(other)
+    }, { signal: waiting.signal })
+    showLogin(root, session, done, notice)
+    return () => waiting.abort()
+  })
 }
 
 async function start(session: Session) {
@@ -34,13 +44,16 @@ async function start(session: Session) {
     if (ended) return
     ended = true
     removeEventListener('popstate', route)
+    // Another tab may have logged in again already.
+    const newer = loadSession()
     const signedOut = { ...session, token: null }
-    saveSession(signedOut)
+    if (newer?.token === session.token) saveSession(signedOut)
     await leave()
     leave = () => {}
     app.close()
     history.replaceState(null, '')
-    login(signedOut, notice)
+    if (newer?.token && newer.token !== session.token) await start(newer)
+    else login(signedOut, notice)
   }
 
   // Opening a book is a step in the browser history, so the Back button and gesture close it.

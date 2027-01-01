@@ -27,9 +27,14 @@ export interface Book {
 
 interface Schema extends DBSchema {
   books: { key: string; value: Book }
-  files: { key: string; value: Blob }
-  covers: { key: string; value: Blob }
+  files: { key: string; value: Stored }
+  covers: { key: string; value: Stored }
 }
+
+/** Private Safari windows cannot store a Blob, so there it is taken apart. */
+type Stored = Blob | { type: string; bytes: ArrayBuffer }
+const pack = async (blob?: Blob | null) => blob && { type: blob.type, bytes: await blob.arrayBuffer() }
+const unpack = (stored?: Stored) => !stored || stored instanceof Blob ? stored : new Blob([stored.bytes], { type: stored.type })
 
 /** Everything kept on this device for one account. */
 export class Store {
@@ -49,8 +54,8 @@ export class Store {
   close() { this.#db.close() }
 
   get(id: string) { return this.#db.get('books', id) }
-  file(id: string) { return this.#db.get('files', id) }
-  cover(id: string) { return this.#db.get('covers', id) }
+  async file(id: string) { return unpack(await this.#db.get('files', id)) }
+  async cover(id: string) { return unpack(await this.#db.get('covers', id)) }
 
   /** Every record, including books waiting to be deleted on the server. */
   all() { return this.#db.getAll('books') }
@@ -110,7 +115,17 @@ export class Store {
     id: string, change: (old: Book | undefined) => Book | undefined,
     { file, cover }: { file?: Blob; cover?: Blob | null } = {},
   ) {
+    try {
+      return await this.#write(id, change, file, cover)
+    } catch (error) {
+      if ((error as Error).name !== 'UnknownError' || !(file || cover)) throw error
+      return this.#write(id, change, await pack(file), await pack(cover))
+    }
+  }
+
+  async #write(id: string, change: (old: Book | undefined) => Book | undefined, file?: Stored | null, cover?: Stored | null) {
     const tx = this.#db.transaction(['books', 'files', 'covers'], 'readwrite')
+    tx.done.catch(() => {}) // a failed step below reports it
     const books = tx.objectStore('books')
     const book = change(await books.get(id))
     if (book) {

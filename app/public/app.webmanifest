@@ -1,0 +1,9 @@
+{
+  "name": "SyncReader",
+  "short_name": "SyncReader",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e6ebe7",
+  "theme_color": "#e6ebe7",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

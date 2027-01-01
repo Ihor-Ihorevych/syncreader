@@ -10,6 +10,7 @@
     "assets": "node scripts/copy-pdfjs.mjs",
     "dev": "npm run assets && vite",
     "build": "npm run assets && tsc && vite build",
+    "build:web": "npm run assets && tsc && vite build --mode web",
     "test": "node --test --test-timeout=20000 \"test/*.test.ts\"",
     "e2e": "node --test --test-timeout=60000 \"e2e/*.test.ts\"",
     "tauri": "tauri",

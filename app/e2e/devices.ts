@@ -31,7 +31,7 @@ const SHAPES: Record<string, BrowserContextOptions> = {
 
 export async function setup(t: TestContext, moreOrigins: string[] = []) {
   const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`
-  const server = await startServer(t, { now: undefined, origins: [origin, ...moreOrigins] })
+  const server = await startServer(t, { now: undefined, origins: [origin, ...moreOrigins], webDir: join(ROOT, 'dist-web') })
   const placeOnServer = () => server.db.prepare('SELECT locator, fraction, device FROM positions ORDER BY read_at DESC').get() as { locator: string; fraction: number; device: string } | undefined
 
   async function device(name: 'PC' | 'Phone', appearance: object = {}, user = 'anna') {
@@ -57,7 +57,28 @@ export async function setup(t: TestContext, moreOrigins: string[] = []) {
     await page.getByRole('button', { name: 'Add books' }).first().waitFor()
     return tools(page, errors)
   }
-  return { server, device, placeOnServer }
+
+  /** A browser at the address of the server itself, which sends the web version. */
+  async function web(shape: 'PC' | 'Phone') {
+    const context = await browser!.newContext(SHAPES[shape])
+    t.after(() => context.close())
+    const newTab = async () => {
+      const page = await context.newPage()
+      page.setDefaultTimeout(8000)
+      const errors: string[] = []
+      page.on('pageerror', e => errors.push(String(e)))
+      await page.goto(server.url.replace('/api', ''))
+      const login = async (user = 'anna') => {
+        await page.getByLabel('Username').fill(user)
+        await page.getByLabel('Password').fill(PASSWORD)
+        await page.getByRole('button', { name: 'Log in' }).click()
+        await page.getByRole('button', { name: 'Add books' }).first().waitFor()
+      }
+      return { ...tools(page, errors), login, newTab }
+    }
+    return newTab()
+  }
+  return { server, device, web, placeOnServer }
 }
 
 export type Device = ReturnType<typeof tools>
@@ -129,4 +150,4 @@ type Spot = Awaited<ReturnType<Device['where']>>
 export const showsStartOf = (a: Spot, b: Spot, slack = 0) =>
   a.chapter === b.chapter && b.start - slack <= a.start && a.start < b.end
 
-export { sha256 }
+export { PASSWORD, sha256 }
