@@ -12,6 +12,8 @@ export interface Book {
   title: string | null
   author: string | null
   addedAt: number
+  /** The friend who shared it. */
+  from?: string | null
   hasFile: boolean
   onServer: boolean
   /** Deleted here, but the server has not been told yet. */
@@ -64,10 +66,10 @@ export class Store {
   }
 
   /** Adds or updates a book this device has only heard of from the server. */
-  async addRemote(book: Pick<Book, 'id' | 'name' | 'addedAt'>, place: Place | null) {
-    await this.#change(book.id, old => old
-      ? { ...old, name: book.name, addedAt: book.addedAt, onServer: true }
-      : { ...blank, ...book, onServer: true, place, serverReadAt: place?.readAt ?? 0 })
+  async addRemote(book: Pick<Book, 'id' | 'name' | 'addedAt' | 'from'>, place: Place | null) {
+    return (await this.#change(book.id, old => old
+      ? { ...old, name: book.name, addedAt: book.addedAt, from: book.from, onServer: true }
+      : { ...blank, ...book, onServer: true, place, serverReadAt: place?.readAt ?? 0 }))!
   }
 
   async addFile(id: string, file: Blob, details: Partial<Pick<Book, 'kind' | 'title' | 'author'>> = {}, cover?: Blob | null) {

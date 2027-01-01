@@ -1,4 +1,4 @@
-import { AuthError, RefusedError, type Api } from './api.ts'
+import { AuthError, RefusedError, type Api, type Friends } from './api.ts'
 import type { Book, Place, Store } from './store.ts'
 
 export type Status = 'synced' | 'offline' | 'signed-out'
@@ -9,7 +9,7 @@ export type Status = 'synced' | 'offline' | 'signed-out'
  */
 export interface PlaceEvent { type: 'moved' | 'other'; id: string; place: Place }
 
-interface Handlers { onPlace?: (event: PlaceEvent) => void; onChange?: () => void }
+interface Handlers { onPlace?: (event: PlaceEvent) => void; onChange?: () => void; onShared?: (book: Book) => void }
 
 /** Names the upload after the book, so other devices can show a proper title before downloading it. */
 function uploadName({ title, name }: Book) {
@@ -30,6 +30,10 @@ export class Sync {
   /** Books the server refused, with its reason. Tried again after a restart. */
   problems = new Map<string, string>()
 
+  /** Null until the server has answered, or if it is too old to know friends. */
+  friends: Friends | null = null
+  #caughtUp = false
+
   constructor(store: Store, api: Api, handlers: Handlers = {}) {
     this.#store = store
     this.#api = api
@@ -45,8 +49,10 @@ export class Sync {
     for (const { position, ...book } of remote.books) {
       const old = await this.#store.get(book.id)
       if (old?.deleting) continue
-      if (!old || !old.onServer || old.name !== book.name || old.addedAt !== book.addedAt)
-        await this.#store.addRemote(book, position)
+      if (!old || !old.onServer || old.name !== book.name || old.addedAt !== book.addedAt || (old.from ?? null) !== (book.from ?? null)) {
+        const added = await this.#store.addRemote(book, position)
+        if (!old && book.from && this.#caughtUp) this.#on.onShared?.(added)
+      }
       if (old && position) await this.#receivePlace(book.id, position, overtaken)
     }
     for (const id of remote.deleted) if (known.has(id)) await this.#store.forget(id)
@@ -61,6 +67,8 @@ export class Sync {
       if (book.pending && book.place) await this.#sendPlace(book.id, book.place, overtaken.get(book.id))
     // Said only here: `transfer` may have had nothing to send, which proves nothing.
     this.status = 'synced'
+    this.friends = remote.friends ?? null
+    this.#caughtUp = true
   }))
 
   /** Sends deletions and new books. */

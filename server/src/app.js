@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { Accounts, InvalidError } from './accounts.js'
+import { Friends } from './friends.js'
 import { Library, MismatchError, TooLargeError } from './library.js'
 import { Live } from './live.js'
 import { RateLimit } from './rate-limit.js'
@@ -53,12 +54,13 @@ export function createApp({
   db, dir, now = Date.now, maxBook = MAX_BOOK, trustProxy = false, origins = APP_ORIGINS, log = console.error, beatMs, inviteCode = '',
 }) {
   const accounts = new Accounts(db)
+  const friends = new Friends(db)
   const library = new Library(db, dir, { now })
   const live = new Live({ isValid: token => accounts.session(token), beatMs })
   const perAddress = new RateLimit({ max: 10, windowMs: WINDOW_MS, now })
   const perUsername = new RateLimit({ max: 50, windowMs: WINDOW_MS, now })
-
   const perAccount = new RateLimit({ max: 10, windowMs: WINDOW_MS, now })
+  const invitations = new RateLimit({ max: 30, windowMs: WINDOW_MS, now })
 
   // The proxy appends the real address, so only the last entry can be trusted.
   const addressOf = req => (trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim())
@@ -107,7 +109,7 @@ export function createApp({
   }
 
   function listBooks({ res, session }) {
-    send(res, 200, library.list(session.userId))
+    send(res, 200, { ...library.list(session.userId), friends: friends.list(session.userId) })
   }
 
   async function putBook({ req, res, url, token, session, id }) {
@@ -151,6 +153,40 @@ export function createApp({
     send(res, 200, result)
   }
 
+  /** The account a path names. */
+  function named(part) {
+    let name
+    try { name = decodeURIComponent(part) } catch { throw new HttpError(400, 'That is not a name') }
+    return { name, other: friends.find(name) }
+  }
+
+  function inviteFriend({ res, token, session, id }) {
+    if (!invitations.allow(session.userId)) throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.')
+    const { name, other } = named(id)
+    if (!other) throw new HttpError(404, `No one called "${name}" is on this server`)
+    if (other.id === session.userId) throw new HttpError(400, 'That is you')
+    const accepted = friends.invite(session.userId, other.id)
+    live.changed(session.userId, token)
+    live.changed(other.id)
+    send(res, 200, { username: other.username, friends: accepted })
+  }
+
+  function removeFriend({ res, token, session, id }) {
+    const { other } = named(id)
+    if (!other || !friends.remove(session.userId, other.id)) throw new HttpError(404, 'You are not friends')
+    live.changed(session.userId, token)
+    live.changed(other.id)
+    send(res, 204)
+  }
+
+  function shareBook({ res, session, id, second }) {
+    const { name, other } = named(second)
+    if (!other || !friends.areFriends(session.userId, other.id)) throw new HttpError(403, `You and ${name} are not friends`)
+    if (!library.share(session.userId, other.id, id)) throw new HttpError(404, 'No such book')
+    live.changed(other.id)
+    send(res, 204)
+  }
+
   const routes = [
     ['POST', /^\/api\/login$/, login, { open: true }],
     ['POST', /^\/api\/register$/, register, { open: true }],
@@ -162,6 +198,9 @@ export function createApp({
     ['GET', /^\/api\/books\/([0-9a-f]{64})$/, getBook],
     ['DELETE', /^\/api\/books\/([0-9a-f]{64})$/, deleteBook],
     ['PUT', /^\/api\/positions\/([0-9a-f]{64})$/, putPosition],
+    ['PUT', /^\/api\/friends\/([^/]+)$/, inviteFriend],
+    ['DELETE', /^\/api\/friends\/([^/]+)$/, removeFriend],
+    ['PUT', /^\/api\/books\/([0-9a-f]{64})\/friends\/([^/]+)$/, shareBook],
   ]
 
   async function handle(req, res) {
@@ -184,7 +223,7 @@ export function createApp({
       const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1]
       const session = token && accounts.session(token)
       if (!open && !session) throw new HttpError(401, 'Please log in')
-      return handler({ req, res, url, token, session, id: match[1] })
+      return handler({ req, res, url, token, session, id: match[1], second: match[2] })
     }
     throw new HttpError(404, 'Not found')
   }

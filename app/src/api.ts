@@ -4,8 +4,11 @@ export class AuthError extends Error {}
 /** The server answered, but refused the request. */
 export class RefusedError extends Error {}
 
-export interface RemoteBook { id: string; name: string; size: number; addedAt: number; position: Place | null }
-export interface RemoteLibrary { books: RemoteBook[]; deleted: string[] }
+export interface RemoteBook { id: string; name: string; size: number; addedAt: number; position: Place | null; from?: string | null }
+/** Names: friends, people who invited this account, and people it invited. */
+export interface Friends { friends: string[]; received: string[]; sent: string[] }
+/** Older servers know nothing of friends. */
+export interface RemoteLibrary { books: RemoteBook[]; deleted: string[]; friends?: Friends }
 
 const QUICK = 15_000
 /** The server sends something every 25 seconds, so a longer silence means the connection is dead. */
@@ -75,6 +78,20 @@ export class Api {
 
   async delete(id: string) {
     await this.#call('DELETE', `/books/${id}`, { signal: AbortSignal.timeout(QUICK) }, [404])
+  }
+
+  /** Invites someone, or accepts their invitation. */
+  async invite(name: string): Promise<{ username: string; friends: boolean }> {
+    return (await this.#call('PUT', `/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) })).json()
+  }
+
+  /** Ends a friendship, or declines or takes back an invitation. */
+  async removeFriend(name: string) {
+    await this.#call('DELETE', `/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) }, [404])
+  }
+
+  async share(id: string, name: string) {
+    await this.#call('PUT', `/books/${id}/friends/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(QUICK) })
   }
 
   /** `last` lets the request finish even if the app is being closed. */

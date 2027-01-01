@@ -1,4 +1,5 @@
 import type { App } from '../app.ts'
+import { showFriends } from './friends.ts'
 import { h, messageOf, toast } from './dom.ts'
 
 export const field = (name: string, label: string, props: Record<string, unknown> = {}) =>
@@ -38,6 +39,7 @@ export function showAccount(parent: HTMLElement, app: App, onLogout: () => void)
     h('header', {}, h('h2', {}, app.session.username),
       h('button', { className: 'button quiet', onClick: () => dialog.close() }, 'Close')),
     form,
+    app.sync.friends && h('button', { className: 'button', onClick: () => { dialog.close(); showFriends(parent, app) } }, 'Friends'),
     h('button', { className: 'button', onClick: () => { dialog.close(); onLogout() } }, 'Log out'),
     h('p', { className: 'version' }, `SyncReader ${__VERSION__}`))
   parent.append(dialog)

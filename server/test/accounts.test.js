@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { get } from 'node:http'
-import { startServer, INVITE, PASSWORD } from './helpers.js'
+import { NO_FRIENDS, startServer, INVITE, PASSWORD } from './helpers.js'
 
 test('a login token opens the library', async t => {
   const s = await startServer(t)
   const res = await s.call('GET', '/library', { token: await s.login() })
   assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { books: [], deleted: [] })
+  assert.deepEqual(await res.json(), { books: [], deleted: [], friends: NO_FRIENDS })
 })
 
 test('a wrong password and an unknown user get the same answer', async t => {
@@ -114,7 +114,7 @@ test('the invite code makes an account that is logged in and separate', async t 
   const res = await register(s, { code: ` ${INVITE.toUpperCase()} ` }) // as phones like to type it
   assert.equal(res.status, 201)
   const { token } = await res.json()
-  assert.deepEqual(await s.library(token), { books: [], deleted: [] })
+  assert.deepEqual(await s.library(token), { books: [], deleted: [], friends: NO_FRIENDS })
   assert.equal((await s.call('POST', '/login', { json: { username: 'olena', password: 'her password', device: 'PC' } })).status, 200)
 })
 

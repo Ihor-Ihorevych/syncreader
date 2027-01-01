@@ -1,5 +1,5 @@
 import { Api, AuthError } from './api.ts'
-import { Store } from './store.ts'
+import { Store, type Book } from './store.ts'
 import { Sync, type PlaceEvent } from './sync.ts'
 
 export interface Session { server: string; username: string; device: string; token: string | null }
@@ -31,6 +31,7 @@ export class App extends EventTarget {
     this.api = new Api(session.server, session.token)
     this.sync = new Sync(store, this.api, {
       onPlace: event => this.dispatchEvent(new CustomEvent<PlaceEvent>('place', { detail: event })),
+      onShared: book => this.dispatchEvent(new CustomEvent<Book>('shared', { detail: book })),
       onChange: () => this.dispatchEvent(new Event('change')),
     })
     const { signal } = this.#stop

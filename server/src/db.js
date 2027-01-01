@@ -29,6 +29,19 @@ const SCHEMA = `
     device TEXT NOT NULL,
     PRIMARY KEY (user_id, book_id)
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS friends (
+    from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    accepted INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (from_id, to_id)
+  ) STRICT;
+  -- Which friend a book in someone's library came from.
+  CREATE TABLE IF NOT EXISTS shared (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id TEXT NOT NULL,
+    from_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, book_id)
+  ) STRICT;
 `
 
 export function openDb(file) {

@@ -201,3 +201,21 @@ test('an ended session is reported, and local changes survive it', async t => {
   await pc.api.login('anna', 'another password', 'PC')
   assert.equal(await pc.both(), 'synced')
 })
+
+test('a book a friend shares is announced once, but not while this device is still catching up', async t => {
+  const { server, pc } = await setup(t)
+  const guest = new Api(server.url.replace('/api', ''))
+  await guest.login('guest', PASSWORD, 'PC')
+  const share = async (text: string) => { await guest.upload(sha256(text), `${text}.txt`, new Blob([text])); await guest.share(sha256(text), 'anna') }
+  const shared: string[] = []
+  const sync = new Sync(pc.store, pc.api, { onShared: book => shared.push(`${book.from}: ${book.name}`) })
+  await guest.invite('anna')
+  await pc.api.invite('guest')
+  await share('before')
+  await sync.refresh()
+  assert.deepEqual(sync.friends, { friends: ['guest'], received: [], sent: [] })
+  await share('after')
+  await sync.refresh(); await sync.refresh()
+  assert.deepEqual(shared, ['guest: after.txt'])
+  assert.deepEqual((await pc.store.list()).map(b => b.from), ['guest', 'guest'])
+})

@@ -34,7 +34,7 @@ export async function setup(t: TestContext, moreOrigins: string[] = []) {
   const server = await startServer(t, { now: undefined, origins: [origin, ...moreOrigins] })
   const placeOnServer = () => server.db.prepare('SELECT locator, fraction, device FROM positions ORDER BY read_at DESC').get() as { locator: string; fraction: number; device: string } | undefined
 
-  async function device(name: 'PC' | 'Phone', appearance: object = {}) {
+  async function device(name: 'PC' | 'Phone', appearance: object = {}, user = 'anna') {
     const context = await browser!.newContext(SHAPES[name])
     t.after(() => context.close())
     await context.addInitScript(a => { if (!localStorage.appearance) localStorage.appearance = a }, JSON.stringify(appearance))
@@ -49,7 +49,7 @@ export async function setup(t: TestContext, moreOrigins: string[] = []) {
     const errors: string[] = []
     page.on('pageerror', e => errors.push(String(e)))
     await page.goto(origin)
-    await page.getByLabel('Username').fill('anna')
+    await page.getByLabel('Username').fill(user)
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByLabel('Name of this device').fill(name)
     await page.getByLabel('Server address').fill(server.url.replace('/api', ''))

@@ -8,6 +8,7 @@ import { createApp } from '../src/app.js'
 
 export const PASSWORD = 'correct horse'
 export const INVITE = 'kmpt-7w4x'
+export const NO_FRIENDS = { friends: [], received: [], sent: [] }
 export const sha256 = data => createHash('sha256').update(data).digest('hex')
 
 /** `close` runs first: Windows cannot delete files that are still open. */

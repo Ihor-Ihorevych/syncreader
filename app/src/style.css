@@ -51,7 +51,8 @@ h1, h2 { font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .library.dropping { outline: 4px dashed var(--cloth-green); outline-offset: -14px; }
 .library-bar { display: flex; align-items: center; gap: 8px; padding-block: 20px; }
 .library-bar h1 { font: 600 21px/1.2 var(--title); }
-.update { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; padding: 10px 10px 10px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.notice { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; padding: 10px 10px 10px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); }
+.notice p { flex: 1; overflow-wrap: anywhere; }
 .status { flex: 1; padding-inline: 12px; font-size: 14px; color: var(--soft); }
 
 .cover {
@@ -168,6 +169,16 @@ legend { padding: 0; margin-bottom: 8px; }
 .account header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
 .account header .button { margin-right: -10px; }
 .account > .button { width: 100%; text-align: center; }
+.invite { align-items: end; flex-wrap: wrap; }
+.invite .field { flex: 1; }
+.invite .form-error { flex-basis: 100%; margin: 0; }
+.people { display: grid; gap: 8px; margin-top: 18px; }
+.people h3 { margin-top: 8px; font-size: 14px; font-weight: 500; color: var(--soft); }
+.people p { margin: 0 0 8px; }
+.people > .button { margin-top: 8px; text-align: center; }
+.person { display: flex; align-items: center; gap: 8px; min-height: 42px; }
+.person span:first-child { flex: 1; font-weight: 500; overflow-wrap: anywhere; }
+.person .done { padding-inline: 16px; color: var(--soft); }
 .account .version { margin: 14px 0 0; font-size: 13px; text-align: center; }
 .dialog .account-form { display: grid; justify-content: stretch; gap: 14px; margin-bottom: 14px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .account-form p { margin: 0; }
@@ -178,6 +189,7 @@ legend { padding: 0; margin-bottom: 8px; }
 @media (max-width: 600px) {
   .who { max-width: 96px; }
   .status { padding-inline: 4px; }
+  .wide-only { display: none; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 26px 18px; }
   .shelf-bar h2 { flex-basis: 100%; }
   .shelf-bar input { flex: 1 1 130px; min-width: 0; }

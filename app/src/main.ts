@@ -1,7 +1,8 @@
 import { App, loadSession, saveSession, type Session } from './app.ts'
 import { FONT_FACES } from './appearance.ts'
+import type { Book } from './store.ts'
 import { confirm, h, toast } from './ui/dom.ts'
-import { showLibrary } from './ui/library.ts'
+import { showLibrary, titleOf } from './ui/library.ts'
 import { showLogin } from './ui/login.ts'
 import { showReader } from './ui/reader.ts'
 import { updates } from './updates.ts'
@@ -62,6 +63,10 @@ async function start(session: Session) {
 
   app.addEventListener('change', () => {
     if (app.sync.status === 'signed-out') void end('Please log in again. Your books and places are safe.')
+  })
+  app.addEventListener('shared', event => {
+    const book = (event as CustomEvent<Book>).detail
+    toast(`${book.from} shared "${titleOf(book)}" with you`)
   })
   addEventListener('popstate', route)
   route()

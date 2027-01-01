@@ -3,6 +3,7 @@ import type { App } from '../app.ts'
 import { ACCEPT, detailsOf, kindOf, openBook } from '../formats.ts'
 import type { Book } from '../store.ts'
 import { hashOf } from '../sync.ts'
+import { invitations, showFriends, showShare } from './friends.ts'
 import { updates } from '../updates.ts'
 import { ago, confirm, h, messageOf, percent, toast } from './dom.ts'
 
@@ -43,23 +44,25 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
   } }, Object.entries(SORTS).map(([value, { label }]) => h('option', { value, selected: value === sort }, label)))
   const content = h('div')
   const update = h('div')
+  const invited = h('div')
+  const friends = h('button', { className: 'button quiet wide-only', hidden: true, onClick: () => showFriends(main, app) }, 'Friends')
   const showUpdate = () => {
     const button = h('button', { className: 'button primary', onClick: async () => {
       button.disabled = true
       try { await updates.install() } catch (error) { toast(messageOf(error)) }
       button.disabled = false
     } }, 'Update')
-    update.replaceChildren(updates.ready ? h('div', { className: 'update' }, h('p', {}, `SyncReader ${updates.ready} is ready`), button) : '')
+    update.replaceChildren(updates.ready ? h('div', { className: 'notice' }, h('p', {}, `SyncReader ${updates.ready} is ready`), button) : '')
   }
   updates.addEventListener('change', showUpdate, { signal: stop.signal })
   showUpdate()
 
   const main = h('main', { className: 'library' },
     h('header', { className: 'library-bar' },
-      h('h1', {}, 'SyncReader'), status,
+      h('h1', {}, 'SyncReader'), status, friends,
       h('button', { className: 'button quiet who', 'aria-label': `Account ${app.session.username}`, onClick: () => showAccount(main, app, onLogout) }, app.session.username),
       h('button', { className: 'button primary', onClick: pick }, 'Add books')),
-    update, content, picker)
+    update, invited, content, picker)
 
   addEventListener('dragover', e => { e.preventDefault(); main.classList.add('dropping') }, { signal: stop.signal })
   addEventListener('dragleave', e => { if (!e.relatedTarget) main.classList.remove('dropping') }, { signal: stop.signal })
@@ -82,7 +85,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     url ? h('img', { src: url, alt: '' }) : h('span', { className: 'cloth', lang: languageOf(titleOf(book)) }, h('b', {}, titleOf(book)), book.author && h('span', {}, book.author)),
     book.place && h('span', { className: 'ribbon', style: `--read: ${book.place.fraction}` }))
 
-  const progress = (book: Book) =>
+  const progress = (book: Book) => book.from && !book.place ? `From ${book.from}` :
     app.sync.problems.get(book.id) ? `Not uploaded: ${app.sync.problems.get(book.id)}`
       : book.place ? `${percent(book.place.fraction)} read`
       : book.hasFile ? 'Not started' : 'Not on this device yet'
@@ -97,8 +100,9 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     const panel = h('div', { id, popover: 'auto', className: 'menu' },
       book.hasFile && book.onServer && h('button', { onClick: act(() => app.store.removeFile(book.id)) }, 'Remove from this device'),
       !book.hasFile && h('button', { onClick: act(async () => { await fetchBook(app, book); toast(`Downloaded "${titleOf(book)}"`) }) }, 'Download'),
+      book.onServer && app.sync.friends && h('button', { onClick: () => { panel.hidePopover(); showShare(main, app, book, titleOf(book)) } }, 'Share with friends'),
       h('button', { className: 'danger', onClick: act(async () => {
-        if (!await confirm(`Delete "${titleOf(book)}" everywhere?`, 'It will be removed from the server and from all your devices.', 'Delete everywhere')) return
+        if (!await confirm(`Delete "${titleOf(book)}" everywhere?`, 'It will be removed from the server and from all your devices. Friends you shared it with keep it.', 'Delete everywhere')) return
         await app.store.deleteEverywhere(book.id)
         void app.sync.transfer()
       }) }, 'Delete everywhere'))
@@ -107,7 +111,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     panel.addEventListener('beforetoggle', e => {
       if ((e as ToggleEvent).newState !== 'open') return
       const { right, bottom } = button.getBoundingClientRect()
-      panel.style.top = `${Math.min(bottom + 4, innerHeight - 110)}px`
+      panel.style.top = `${Math.min(bottom + 4, innerHeight - 150)}px`
       panel.style.right = `${document.documentElement.clientWidth - right}px`
     })
     return [button, panel]
@@ -122,10 +126,12 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     // A newer render started meanwhile, or a menu is open and would be torn down.
     if (turn !== rendering || stop.signal.aborted || content.querySelector(':popover-open')) return
     // Syncing often changes nothing. Rebuilding then would only steal the keyboard focus.
-    const state = JSON.stringify([all, query, sort, app.sync.status, [...app.sync.problems]])
+    const state = JSON.stringify([all, query, sort, app.sync.status, [...app.sync.problems], app.sync.friends])
     if (state === shownState) return
     shownState = state
 
+    friends.hidden = !app.sync.friends
+    invited.replaceChildren(...invitations(app))
     status.textContent = { synced: '', offline: 'Offline. Changes will sync later.', 'signed-out': 'Logged out' }[app.sync.status]
     if (!all.length) {
       content.replaceChildren(h('div', { className: 'empty' },
