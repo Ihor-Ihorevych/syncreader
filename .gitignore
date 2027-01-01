@@ -19,3 +19,4 @@ releases/
 .env
 .env.*
 !.env.example
+app/src-tauri/release.conf.json

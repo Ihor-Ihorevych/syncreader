@@ -38,7 +38,8 @@ export function showAccount(parent: HTMLElement, app: App, onLogout: () => void)
     h('header', {}, h('h2', {}, app.session.username),
       h('button', { className: 'button quiet', onClick: () => dialog.close() }, 'Close')),
     form,
-    h('button', { className: 'button', onClick: () => { dialog.close(); onLogout() } }, 'Log out'))
+    h('button', { className: 'button', onClick: () => { dialog.close(); onLogout() } }, 'Log out'),
+    h('p', { className: 'version' }, `SyncReader ${__VERSION__}`))
   parent.append(dialog)
   dialog.showModal()
 }

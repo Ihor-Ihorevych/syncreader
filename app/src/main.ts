@@ -4,6 +4,7 @@ import { confirm, h, toast } from './ui/dom.ts'
 import { showLibrary } from './ui/library.ts'
 import { showLogin } from './ui/login.ts'
 import { showReader } from './ui/reader.ts'
+import { updates } from './updates.ts'
 import './style.css'
 
 const root = document.getElementById('app')!
@@ -71,6 +72,8 @@ addEventListener('unhandledrejection', event => {
   console.error(event.reason)
   if (event.reason?.name === 'QuotaExceededError') toast('This device has run out of space for books')
 })
+
+updates.watch()
 
 const session = loadSession()
 if (session?.token) start(session).catch(error => { console.error(error); login(session, 'Your library could not be opened. Try logging in again.') })

@@ -3,6 +3,7 @@ import type { App } from '../app.ts'
 import { ACCEPT, detailsOf, kindOf, openBook } from '../formats.ts'
 import type { Book } from '../store.ts'
 import { hashOf } from '../sync.ts'
+import { updates } from '../updates.ts'
 import { ago, confirm, h, messageOf, percent, toast } from './dom.ts'
 
 // Android does not know what FB2 files are, and would show them greyed out.
@@ -41,13 +42,24 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     void render()
   } }, Object.entries(SORTS).map(([value, { label }]) => h('option', { value, selected: value === sort }, label)))
   const content = h('div')
+  const update = h('div')
+  const showUpdate = () => {
+    const button = h('button', { className: 'button primary', onClick: async () => {
+      button.disabled = true
+      try { await updates.install() } catch (error) { toast(messageOf(error)) }
+      button.disabled = false
+    } }, 'Update')
+    update.replaceChildren(updates.ready ? h('div', { className: 'update' }, h('p', {}, `SyncReader ${updates.ready} is ready`), button) : '')
+  }
+  updates.addEventListener('change', showUpdate, { signal: stop.signal })
+  showUpdate()
 
   const main = h('main', { className: 'library' },
     h('header', { className: 'library-bar' },
       h('h1', {}, 'SyncReader'), status,
       h('button', { className: 'button quiet who', 'aria-label': `Account ${app.session.username}`, onClick: () => showAccount(main, app, onLogout) }, app.session.username),
       h('button', { className: 'button primary', onClick: pick }, 'Add books')),
-    content, picker)
+    update, content, picker)
 
   addEventListener('dragover', e => { e.preventDefault(); main.classList.add('dropping') }, { signal: stop.signal })
   addEventListener('dragleave', e => { if (!e.relatedTarget) main.classList.remove('dropping') }, { signal: stop.signal })

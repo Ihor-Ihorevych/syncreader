@@ -26,6 +26,38 @@ echo "password=the password you just chose" > ~/.syncreader/keystore.properties
 
 Android only installs an update signed with the same key, so **back up that folder**. Without the key, the app has to be uninstalled before a newly signed one can be installed. Neither file belongs in git.
 
+## Releases and updates
+
+Pushing a version tag makes GitHub build both apps, sign them and publish them as a release. Installed apps look for a new release when they start and every six hours, download it, and show an "Update" button in the library. On Windows the app closes and opens again; Android asks for permission to install.
+
+```sh
+npm version 0.5.0 --no-git-tag-version   # then commit and push
+git tag v0.5.0 && git push origin v0.5.0
+```
+
+Only apps from these releases update themselves. Ones you build on your own machine never do.
+
+The repository needs these under Settings > Secrets and variables > Actions:
+
+| Secret | What it holds |
+|---|---|
+| `ANDROID_KEYSTORE` | `~/.syncreader/syncreader.jks` as base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | the password in `~/.syncreader/keystore.properties` |
+| `TAURI_SIGNING_PRIVATE_KEY` | the contents of `~/.syncreader/update.key` |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | only if that key has a password |
+
+The variable `VITE_SERVER` is optional: the address the login screen fills in. Anyone who downloads the app can read it.
+
+Both keys have to stay the same for as long as the app is in use, or installed copies refuse the update. A release fails if they do not match `src-tauri/release-keys.json`.
+
+**In a fork,** make your own keys. The Android one is described above, and this makes the Windows one:
+
+```sh
+npx tauri signer generate -w ~/.syncreader/update.key
+```
+
+Then put the contents of `update.key.pub`, and the Android certificate's SHA-256 in lower case without colons (`keytool -list -keystore ~/.syncreader/syncreader.jks`), in `src-tauri/release-keys.json`. Your releases then update from your fork.
+
 ## Tests
 ```sh
 npm test              # text handling, and syncing against the real server

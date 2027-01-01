@@ -28,9 +28,11 @@ docker compose up -d
 
 If you already run a web server on that machine, see [server/README.md](server/README.md#behind-your-own-web-server).
 
-**2. Build the app**
+**2. Get the app**
 
-Copy `app/.env.example` to `app/.env` and put your address in it, so nobody has to type it. Then follow [app/README.md](app/README.md).
+Download it from [Releases](https://github.com/Ihor-Ihorevych/syncreader/releases/latest) and type your server's address when you log in. It updates itself from there.
+
+Or build your own: copy `app/.env.example` to `app/.env` and put your address in it, so nobody has to type it. Then follow [app/README.md](app/README.md).
 
 **3. Make your account**
 

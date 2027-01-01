@@ -1,0 +1,106 @@
+# Builds, signs and publishes the version in app/package.json. Start it by pushing its tag, for example v0.4.0.
+# The secrets it needs are described in app/README.md.
+name: Release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The tag matches the version, and all secrets are set
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          version=$(jq -r .version app/package.json)
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but app/package.json says $version"; exit 1; }
+          for name in ANDROID_KEYSTORE ANDROID_KEYSTORE_PASSWORD TAURI_SIGNING_PRIVATE_KEY; do
+            [ -n "${!name}" ] || { echo "::error::The secret $name is not set"; missing=1; }
+          done
+          [ -z "$missing" ]
+
+  test:
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: node scripts/release.mjs config
+      - run: npx tauri build --ci --config src-tauri/release.conf.json
+        env:
+          VITE_SERVER: ${{ vars.VITE_SERVER }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: windows, path: app/src-tauri/target/release/bundle/nsis/*-setup.exe*, if-no-files-found: error }
+
+  android:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: { run: { working-directory: app } }
+    outputs: { code: '${{ steps.verify.outputs.code }}' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21 }
+      - name: Install the Android tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358' > /dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+      - run: npm ci
+      - run: node scripts/release.mjs config
+      - name: Put the signing key where the build looks for it
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -m 700 ~/.syncreader
+          base64 -d <<< "$ANDROID_KEYSTORE" > ~/.syncreader/syncreader.jks
+          echo "password=$ANDROID_KEYSTORE_PASSWORD" > ~/.syncreader/keystore.properties
+      - run: npx tauri android build --ci --apk --target aarch64 --config src-tauri/release.conf.json
+        env:
+          VITE_SERVER: ${{ vars.VITE_SERVER }}
+      - name: Check that installed apps will accept it
+        id: verify
+        run: |
+          apk=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          signer=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          [ "$signer" = "$(jq -r .android src-tauri/release-keys.json)" ] || { echo "::error::Signed with the wrong key: $signer"; exit 1; }
+          echo "code=$("$tools/aapt2" dump badging "$apk" | sed -n "s/.* versionCode='\([0-9]*\)'.*/\1/p" | head -1)" >> "$GITHUB_OUTPUT"
+          mkdir out && cp "$apk" "out/SyncReader_$(jq -r .version package.json)_android.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: android, path: app/out/*.apk, if-no-files-found: error }
+
+  publish:
+    needs: [test, windows, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: files, merge-multiple: true }
+      - run: node app/scripts/release.mjs manifest files "${{ needs.android.outputs.code }}"
+      # The files are uploaded to a draft first, so apps never see half a release.
+      - run: gh release create "$GITHUB_REF_NAME" files/* --title "SyncReader ${GITHUB_REF_NAME#v}" --generate-notes
+        env: { GH_TOKEN: '${{ github.token }}' }
