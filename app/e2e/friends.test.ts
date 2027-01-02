@@ -67,7 +67,7 @@ test('an invitation can be declined, and sharing without friends leads to inviti
   await anna.page.keyboard.press('Enter')
   await guest.page.getByRole('button', { name: 'Decline' }).click()
   await dialog.getByText('Waiting for an answer').waitFor({ state: 'detached' })
-  assert.equal(await guest.page.getByText('wants to be friends').count(), 0)
+  await guest.page.getByText('wants to be friends').waitFor({ state: 'detached' })
   // On a phone, friends are reached through the account.
   await guest.page.getByRole('button', { name: 'Account guest' }).click()
   await guest.page.getByRole('dialog').getByRole('button', { name: 'Friends' }).click()

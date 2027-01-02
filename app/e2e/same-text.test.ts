@@ -11,7 +11,8 @@ const BOOK = toBytes(fb2({ body: Array.from({ length: 4 }, (_, c) => `<section><
 
 /** The text beside the line, as offsets in the chapter, and how the line sits on the screen. */
 const line = (d: Device) => d.page.evaluate(() => {
-  const { doc, overlayer } = (document.querySelector('foliate-view') as any).renderer.getContents()[0]
+  const { doc, overlayer } = (document.querySelector('foliate-view') as any).renderer.getContents()[0] ?? {}
+  if (!overlayer) return null // the chapter is still loading
   const bars = [...overlayer.element.querySelectorAll('[data-same] rect')].map((r: any) => r.getBoundingClientRect() as DOMRect)
   if (!bars.length) return null
   const frame = doc.defaultView.frameElement.getBoundingClientRect(), range = doc.createRange()
