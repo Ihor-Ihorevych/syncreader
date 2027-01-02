@@ -1,4 +1,5 @@
 import type { Appearance } from '../appearance.ts'
+import type { Spot } from '../pace.ts'
 
 export interface TocItem { label: string; depth: number; target: string }
 
@@ -61,6 +62,10 @@ export interface ReaderView {
   setSameText(locator: string | null): void
   /** Whether any of this text is on the screen. */
   shows(locator: string): boolean
+  /** The first word on the screen, to put a bookmark on, and the words that follow it. Pages have no words. */
+  top(): { locator: string; text: string } | null
+  /** Where in the text the screen is, or null where that says nothing about reading. */
+  spot(): Spot | null
   /** Whether the start of this text is in the lower half of the screen. */
   isLow(locator: string): boolean
   /** The matches, one chapter or page at a time. */
@@ -71,7 +76,7 @@ export interface ReaderView {
 
 /** The parts of a foliate-js book that this app uses or provides. */
 export interface FlowBook {
-  metadata?: { title?: unknown; author?: unknown; language?: unknown }
+  metadata?: { title?: unknown; author?: unknown; language?: unknown; belongsTo?: { series?: unknown } }
   sections: { id: unknown; load: () => unknown; createDocument: () => unknown; size: number; linear?: string }[]
   toc?: FlowTocItem[] | null
   rendition?: { layout?: string }

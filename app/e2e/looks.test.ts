@@ -138,3 +138,42 @@ test('the menu of a book stays on the screen, wherever the book is', async t => 
     }
   }
 })
+
+test('Back closes what is open over the book first, then the book', async t => {
+  const { device } = await setup(t)
+  const phone = await device('Phone')
+  await phone.add('a.fb2', toBytes(fb2(), 'windows-1251'))
+  await phone.add('b.fb2', fb2({ title: 'Другая', encoding: 'utf-8' }))
+  await phone.openBook('Проверка')
+  const panel = phone.page.locator('.panel'), reader = phone.page.locator('.reader'), library = phone.page.locator('.library')
+  const goBack = () => phone.page.evaluate(() => history.back())
+
+  await phone.openPanel('Notes')
+  await goBack(); await panel.waitFor({ state: 'detached' })
+  await phone.page.waitForTimeout(200)
+  assert.equal(await reader.count(), 1)
+  await goBack(); await library.waitFor()
+
+  // Closed by hand, or changed for another: still one step each.
+  await phone.openBook('Проверка')
+  await phone.openPanel('Contents')
+  await panel.getByRole('button', { name: 'Done' }).click(); await panel.waitFor({ state: 'detached' })
+  await phone.page.waitForTimeout(200)
+  await phone.openPanel('Appearance')
+  await goBack(); await panel.waitFor({ state: 'detached' })
+  await goBack(); await library.waitFor()
+
+  // The button goes all the way, and nothing is left behind.
+  await phone.openBook('Проверка')
+  await phone.openPanel('Notes')
+  await phone.page.getByRole('button', { name: 'Library' }).evaluate((e: HTMLElement) => e.click()); await library.waitFor()
+  await phone.openBook('Другая')
+  await goBack(); await library.waitFor()
+
+  // Started again with something open.
+  await phone.openBook('Проверка')
+  await phone.openPanel('Notes')
+  await phone.page.reload(); await reader.waitFor(); await phone.page.waitForTimeout(300)
+  await goBack(); await library.waitFor()
+  assert.deepEqual(phone.errors, [])
+})

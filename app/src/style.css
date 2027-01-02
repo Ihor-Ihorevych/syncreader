@@ -88,6 +88,11 @@ h1, h2 { font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .book:hover .cover { box-shadow: 0 2px 3px rgb(0 0 0 / .3), 0 12px 20px -7px rgb(0 0 0 / .5); }
 .book-title { margin: 12px 0 2px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .book-note { font-size: 14px; color: var(--soft); padding-right: 30px; }
+.series { display: block; width: 100%; padding: 3px 30px 3px 0; font-size: 14px; color: var(--soft); overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
+.series:hover { color: var(--ink); }
+.finished { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--line); }
+.finished summary { width: max-content; padding-block: 6px; font-weight: 500; font-size: 18px; cursor: pointer; }
+.finished[open] summary { margin-bottom: 22px; }
 .more { position: absolute; right: -6px; bottom: 0; width: 34px; height: 34px; border-radius: 6px; text-align: center; font-weight: 600; color: var(--soft); }
 .more:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .menu { position: fixed; inset: auto; margin: 0; padding: 5px; width: max-content; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: 0 8px 24px -6px rgb(0 0 0 / .4); }
@@ -112,12 +117,20 @@ h1, h2 { font-weight: 600; line-height: 1.2; text-wrap: balance; }
   position: absolute; inset-inline: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 5px clamp(8px, 2vw, 20px);
   background: var(--bg); transition: transform .18s ease-out, visibility .18s;
 }
-.reader-top { top: 0; padding-top: calc(5px + var(--safe-top)); border-bottom: 1px solid var(--line); }
+.reader-top { top: 0; padding-top: calc(5px + var(--safe-top)); padding-right: 50px; border-bottom: 1px solid var(--line); }
 .reader-bottom { bottom: 0; border-top: 1px solid var(--line); gap: 16px; padding-block: 12px calc(12px + var(--safe-bottom)); font-size: 14px; color: var(--soft); }
+/* The corner of the page: a tap puts the ribbon there or takes it away. */
+.ribbon-corner { position: absolute; z-index: 2; top: 0; right: 0; width: 48px; height: calc(48px + var(--safe-top)); }
+.ribbon-corner::before, .ribbon-corner::after { content: ""; position: absolute; top: 0; right: 14px; width: 20px; height: calc(32px + var(--safe-top)); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 7px), 0 100%); background: var(--soft); }
+.ribbon-corner::after { right: 15.5px; width: 17px; height: calc(30px + var(--safe-top)); background: var(--bg); }
+.ribbon-corner[aria-pressed=true]::before { background: linear-gradient(90deg, rgb(0 0 0 / .2), transparent 35%), var(--ribbon); }
+.ribbon-corner[aria-pressed=true]::after, .reader:not(.bars) .ribbon-corner[aria-pressed=false]::before, .reader:not(.bars) .ribbon-corner[aria-pressed=false]::after { display: none; }
 .reader:not(.bars) .reader-top { transform: translateY(-100%); visibility: hidden; }
 .reader:not(.bars) .reader-bottom { transform: translateY(100%); visibility: hidden; }
 .reader-title { flex: 1; min-width: 0; padding-inline: 8px; font-family: var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chapter { flex: 0 1 30%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.time-left { white-space: nowrap; }
+.time-left:empty { display: none; }
 .amount { width: 4ch; text-align: end; font-variant-numeric: tabular-nums; }
 input[type=range] { accent-color: var(--ribbon); }
 .reader-bottom input { flex: 1; min-width: 80px; }
@@ -181,6 +194,9 @@ legend { padding: 0; margin-bottom: 8px; }
 .note { display: grid; gap: 6px; }
 .note-go, blockquote { padding-left: 12px; border-left: 4px solid var(--mark); font: 16px/1.45 var(--title); overflow-wrap: anywhere; }
 .note-go { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.bookmark { position: relative; }
+.bookmark .note-go { padding-left: 24px; border: 0; -webkit-line-clamp: 2; }
+.bookmark::before { content: ""; position: absolute; top: 2px; left: 0; width: 12px; height: 19px; background: var(--mark); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% calc(100% - 5px), 0 100%); }
 .note-text { white-space: pre-line; overflow-wrap: anywhere; }
 .note-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--soft); }
 .note-meta button { flex: none; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; padding: 4px; margin: -4px; }
@@ -239,6 +255,8 @@ legend { padding: 0; margin-bottom: 8px; }
   .chapter { display: none; }
   .reader-title { visibility: hidden; padding: 0; }
   .reader-top { gap: 0; }
+  /* All four buttons fit beside the ribbon, also on a narrow phone with large text. */
+  .reader-top .button { padding-inline: clamp(3px, 1.7vw, 10px); font-size: min(1em, 4vw); }
   .marker { gap: 0; padding-inline: 4px; }
   .marker .button { padding-inline: 8px; }
 }

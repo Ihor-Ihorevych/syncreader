@@ -1,5 +1,5 @@
 import type { App } from '../app.ts'
-import { COLORS, type Color, type Draft, type Note } from '../notes.ts'
+import { COLORS, colorOf, isBookmark, type Color, type Draft, type Note } from '../notes.ts'
 import type { Book } from '../store.ts'
 import { ago, h, messageOf, percent, toast } from './dom.ts'
 import { showFriends } from './friends.ts'
@@ -95,7 +95,7 @@ export function showNote(parent: HTMLElement, app: App, source: Note | Draft) {
   const dialog = h('dialog', { className: 'dialog account note-dialog', onClose: () => { stop.abort(); dialog.remove() } },
     h('header', {}, h('h2', {}, from ? `From ${from}` : id ? 'Your note' : 'New comment'),
       h('button', { className: 'button quiet', type: 'button', onClick: () => dialog.close() }, 'Close')),
-    source.quote ? h('blockquote', { style: `--mark: ${COLORS[source.color]}` }, source.quote) : h('p', { className: 'note-meta' }, whereOf(source)),
+    source.quote ? h('blockquote', { style: `--mark: ${colorOf(source)}` }, source.quote) : h('p', { className: 'note-meta' }, whereOf(source)),
     from ? comment : form, id && thread, id && answering, id && people)
   app.addEventListener('change', () => void draw(), { signal: stop.signal })
   parent.append(dialog)
@@ -113,6 +113,7 @@ interface PanelOptions {
   onReveal: (note: Note) => void
   onGo: (note: Note) => void
   onOpen: (note: Note) => void
+  onRemoveBookmark: (note: Note) => void
   /** Comments on the page, where there is no text to mark. */
   onAddHere: (() => void) | null
   onExport: () => void
@@ -126,11 +127,14 @@ export function notesPanel(o: PanelOptions) {
     if (o.isAhead(note)) return h('li', { className: 'note ahead' },
       h('p', {}, `${note.by} left a note at ${whereOf(note)}`),
       h('button', { className: 'button', onClick: () => o.onReveal(note) }, 'Show anyway'))
+    if (isBookmark(note)) return h('li', { className: 'note bookmark', style: `--mark: ${colorOf(note)}` },
+      h('button', { className: 'note-go', onClick: () => o.onGo(note) }, note.text || whereOf(note)),
+      h('div', { className: 'note-meta' }, h('span', {}, `Bookmark${note.text ? `, ${whereOf(note)}` : ''}`), h('button', { onClick: () => o.onRemoveBookmark(note) }, 'Remove')))
     const meta = [
       whereOf(note), note.by && `from ${note.by}`, !note.by && note.sharedWith.length && `shared with ${note.sharedWith.join(', ')}`,
       note.replies.length && (note.replies.length === 1 ? '1 reply' : `${note.replies.length} replies`),
     ].filter(Boolean).join(', ')
-    return h('li', { className: 'note', style: `--mark: ${COLORS[note.color]}` },
+    return h('li', { className: 'note', style: `--mark: ${colorOf(note)}` },
       h('button', { className: 'note-go', onClick: () => o.onGo(note) }, note.quote || whereOf(note)),
       note.text && h('p', { className: 'note-text' }, note.text),
       h('div', { className: 'note-meta' }, h('span', {}, meta), h('button', { onClick: () => o.onOpen(note) }, note.by ? 'Reply' : 'Edit')))
@@ -139,7 +143,7 @@ export function notesPanel(o: PanelOptions) {
     h('header', {}, h('h2', {}, 'Notes'), h('button', { className: 'button quiet', onClick: o.onClose }, 'Done')),
     o.onAddHere && h('button', { className: 'button primary', onClick: o.onAddHere }, 'Comment on this page'),
     o.notes.length ? h('ul', {}, o.notes.map(item))
-      : h('p', { className: 'nothing' }, o.onAddHere ? 'No notes yet.' : 'No notes yet. Select some text in the book to mark it or to write a comment.'),
+      : h('p', { className: 'nothing' }, `No notes yet. ${o.onAddHere ? '' : 'Select some text in the book to mark it or to write a comment. '}Tap the top right corner of a page to bookmark it.`),
     o.notes.some(n => n.by) && h('label', { className: 'toggle' },
       h('input', { type: 'checkbox', checked: o.hideAhead, onChange: (e: Event) => o.onHideAhead((e.target as HTMLInputElement).checked) }),
       "Hide friends' notes until I get there"),
@@ -149,7 +153,7 @@ export function notesPanel(o: PanelOptions) {
 /** All notes of a book as plain text. */
 export function asText(title: string, author: string | null, notes: Note[]) {
   const block = (note: Note) => [
-    `${whereOf(note)}${note.by ? `, from ${note.by}` : ''}`,
+    `${whereOf(note)}${note.by ? `, from ${note.by}` : isBookmark(note) ? ', bookmark' : ''}`,
     note.quote && `"${note.quote}"`, note.text,
     ...note.replies.map(r => `  ${r.by ?? 'You'}: ${r.text}`),
   ].filter(Boolean).join('\n')

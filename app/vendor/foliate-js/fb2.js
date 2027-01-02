@@ -268,6 +268,12 @@ export const makeFB2 = async blob => {
         description: annotation ? converter.convert(annotation,
             { annotation: ['div', SECTION] }).innerHTML : null,
         subject: $$('title-info genre').map(getElementText),
+        belongsTo: {
+            series: $$('title-info sequence').map(el => ({
+                name: el.getAttribute('name'),
+                position: el.getAttribute('number'),
+            })),
+        },
     }
     if ($('coverpage image')) {
         const src = converter.getImageSrc($('coverpage image'))

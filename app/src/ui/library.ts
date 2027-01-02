@@ -1,7 +1,7 @@
 import { showAccount } from './account.ts'
 import type { App } from '../app.ts'
-import { ACCEPT, detailsOf, FORMATS, kindOf, openBook, plainName } from '../formats.ts'
-import type { Book } from '../store.ts'
+import { ACCEPT, detailsOf, FORMATS, kindOf, openBook, plainName, seriesOf } from '../formats.ts'
+import type { Book, Series } from '../store.ts'
 import { hashOf } from '../sync.ts'
 import { invitations, showFriends, showShare } from './friends.ts'
 import { newNotes } from './notes.ts'
@@ -16,14 +16,22 @@ const CLOTH = ['#24483e', '#6b2430', '#22375a', '#7a5a1c', '#4a2f52', '#45525b']
 const SORTS = {
   recent: { label: 'Recently read', compare: (a: Book, b: Book) => lastUsed(b) - lastUsed(a) },
   title: { label: 'Title', compare: (a: Book, b: Book) => titleOf(a).localeCompare(titleOf(b)) },
-  author: { label: 'Author', compare: (a: Book, b: Book) => (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff') || titleOf(a).localeCompare(titleOf(b)) },
+  // A series stays together, in its own order.
+  author: { label: 'Author', compare: (a: Book, b: Book) => (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff')
+    || (a.series?.name ?? titleOf(a)).localeCompare(b.series?.name ?? titleOf(b)) || inSeries(a, b) },
 }
+const inSeries = (a: Book, b: Book) => (a.series?.number ?? Infinity) - (b.series?.number ?? Infinity) || titleOf(a).localeCompare(titleOf(b))
+const nameOf = ({ name, number }: Series) => number === null ? name : `${name}, ${number}`
+/** On the last page, or marked so. */
+const isFinished = (book: Book) => !!book.place && book.place.fraction > 0.9999
 const lastUsed = (book: Book) => Math.max(book.place?.readAt ?? 0, book.addedAt)
 export const titleOf = (book: Book) => book.title ?? plainName(book.name)
 
 /** Shows the library and returns a function that stops it. */
 export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: { onOpen: (id: string, panel?: 'notes') => void; onLogout: () => void }) {
   let query = ''
+  /** Shows only this series. */
+  let series: string | null = null
   let sort = (localStorage.getItem('sort') ?? 'recent') as keyof typeof SORTS
   const covers = new Map<string, string>()
   const stop = new AbortController()
@@ -36,7 +44,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
   const status = h('span', { className: 'status' })
   const search = h('input', {
     type: 'search', placeholder: 'Search title or author', 'aria-label': 'Search title or author',
-    onInput: () => { query = search.value.trim().toLowerCase(); void render() },
+    onInput: () => { query = search.value.trim().toLowerCase(); series = null; void render() },
   })
   const sorter = h('select', { 'aria-label': 'Sort books', onChange: () => {
     sort = sorter.value as keyof typeof SORTS
@@ -93,6 +101,30 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
 
   const readers = (book: Book) => (app.sync.readers.get(book.id) ?? []).map(({ name, fraction }) => `${name} is at ${percent(fraction)}`).join(', ')
 
+  /** Keeps the place, so that the book still opens there. */
+  async function finish(book: Book) {
+    const save = (fraction: number) => app.store.savePlace(book.id, { locator: book.place?.locator ?? (book.kind === 'pdf' || book.kind === 'comic' ? 'page:1' : 'epubcfi(/6/2!/4)'), fraction }, app.session.device)
+      .then(() => { app.syncSoon(); void render() })
+    await save(1)
+    toast(`"${titleOf(book)}" is finished`, { label: 'Undo', run: () => void save(book.place?.fraction ?? 0) })
+  }
+
+  /** Looks into books that were added before this app knew about series. */
+  async function readSeries() {
+    for (const { id, kind, name } of (await app.store.list()).filter(b => b.hasFile && b.series === undefined)) {
+      let found: Series | null = null
+      if (kind === 'fb2' || kind === 'epub') try {
+        const opened = await openBook((await app.store.file(id))!, kind, name)
+        if (opened.type === 'flow') found = seriesOf(opened.book.metadata?.belongsTo?.series)
+        close(opened)
+      } catch (error) { console.warn(`No series for ${name}:`, error) }
+      if (stop.signal.aborted) return
+      await app.store.update(id, () => ({ series: found }))
+      if (found) void render()
+      await new Promise(resolve => setTimeout(resolve, 50)) // lets the page react in between
+    }
+  }
+
   function menu(book: Book) {
     const id = `menu-${book.id}`
     const act = (work: () => Promise<unknown>) => async () => {
@@ -103,6 +135,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     const panel = h('div', { id, popover: 'auto', className: 'menu' },
       book.hasFile && book.onServer && h('button', { onClick: act(() => app.store.removeFile(book.id)) }, 'Remove from this device'),
       !book.hasFile && h('button', { onClick: act(async () => { await fetchBook(app, book); toast(`Downloaded "${titleOf(book)}"`) }) }, 'Download'),
+      !isFinished(book) && h('button', { onClick: act(() => finish(book)) }, 'Mark as finished'),
       book.onServer && app.sync.friends && h('button', { onClick: () => { panel.hidePopover(); showShare(main, app, book, titleOf(book)) } }, 'Share with friends'),
       h('button', { className: 'danger', onClick: act(async () => {
         if (!await confirm(`Delete "${titleOf(book)}" everywhere?`, 'It will be removed from the server and from all your devices. Friends you shared it with keep it.', 'Delete everywhere')) return
@@ -132,7 +165,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     // A newer render started meanwhile, or a menu is open and would be torn down.
     if (turn !== rendering || stop.signal.aborted || content.querySelector(':popover-open')) return
     // Syncing often changes nothing. Rebuilding then would only steal the keyboard focus.
-    const state = JSON.stringify([all, query, sort, app.sync.status, [...app.sync.problems], app.sync.friends, unread, [...app.sync.readers]])
+    const state = JSON.stringify([all, query, series, sort, app.sync.status, [...app.sync.problems], app.sync.friends, unread, [...app.sync.readers]])
     if (state === shownState) return
     shownState = state
 
@@ -146,10 +179,25 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
         h('button', { className: 'button primary', onClick: pick }, 'Add books')))
       return
     }
-    const current = all.filter(b => b.place && b.place.fraction < 1).sort((a, b) => b.place!.readAt - a.place!.readAt)[0]
+    const current = all.filter(b => b.place && !isFinished(b)).sort((a, b) => b.place!.readAt - a.place!.readAt)[0]
     const shown = all
-      .filter(b => `${titleOf(b)} ${b.author ?? ''}`.toLowerCase().includes(query))
-      .sort(SORTS[sort].compare)
+      .filter(b => series !== null ? b.series?.name === series : `${titleOf(b)} ${b.author ?? ''} ${b.series?.name ?? ''}`.toLowerCase().includes(query))
+      .sort(series !== null ? inSeries : SORTS[sort].compare)
+    const shelf = (books: Book[]) => h('ul', { className: 'shelf' }, books.map(book => h('li', {},
+      h('button', { className: 'book', onClick: () => onOpen(book.id), title: titleOf(book) },
+        cover(book, urls.get(book.id)),
+        h('span', { className: 'book-title' }, titleOf(book)),
+        h('span', { className: 'book-note' }, progress(book)),
+        readers(book) && h('span', { className: 'book-note' }, readers(book))),
+      book.series && h('button', { className: 'series', title: `Show only ${book.series.name}`, onClick: () => {
+        series = book.series!.name
+        search.value = series
+        query = series.toLowerCase()
+        void render()
+      } }, nameOf(book.series)),
+      menu(book))))
+    // Out of the way, unless they are being looked for.
+    const done = query ? [] : shown.filter(isFinished), rest = query ? shown : shown.filter(b => !isFinished(b))
     const focused = document.activeElement === search
     content.replaceChildren(
       current && !query ? h('section', { className: 'current', 'aria-label': 'Continue reading' },
@@ -161,19 +209,16 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
           readers(current) && h('p', { className: 'friends-at' }, `${readers(current)}.`),
           h('button', { className: 'button primary', onClick: () => onOpen(current.id) }, 'Continue reading'))) : '',
       h('div', { className: 'shelf-bar' }, h('h2', {}, all.length === 1 ? '1 book' : `${all.length} books`), search, sorter),
-      shown.length ? h('ul', { className: 'shelf' }, shown.map(book => h('li', {},
-        h('button', { className: 'book', onClick: () => onOpen(book.id), title: titleOf(book) },
-          cover(book, urls.get(book.id)),
-          h('span', { className: 'book-title' }, titleOf(book)),
-          h('span', { className: 'book-note' }, progress(book)),
-          readers(book) && h('span', { className: 'book-note' }, readers(book))),
-        menu(book))))
-        : h('p', { className: 'nothing' }, `Nothing matches "${search.value.trim()}".`))
+      rest.length ? shelf(rest) : shown.length ? '' : h('p', { className: 'nothing' }, `Nothing matches "${search.value.trim()}".`),
+      done.length ? h('details', {
+        className: 'finished', open: localStorage.getItem('showFinished') === 'yes',
+        onToggle: (event: Event) => localStorage.setItem('showFinished', (event.target as HTMLDetailsElement).open ? 'yes' : 'no'),
+      }, h('summary', {}, `Finished (${done.length})`), shelf(done)) : '')
     if (focused) search.focus()
   }
 
   root.replaceChildren(main)
-  void render()
+  void render().then(readSeries)
   return () => {
     stop.abort()
     for (const url of covers.values()) URL.revokeObjectURL(url)

@@ -3,7 +3,8 @@ import type { App } from '../app.ts'
 import { keepAwake } from '../awake.ts'
 import { colorsOf, isDark, loadAppearance, saveAppearance } from '../appearance.ts'
 import { openBook } from '../formats.ts'
-import { COLORS, type Color, type Draft, type Note } from '../notes.ts'
+import { COLORS, colorOf, isBookmark, type Color, type Draft, type Note } from '../notes.ts'
+import { Pace, timeLeft } from '../pace.ts'
 import type { Hit, Mark, Move, ReaderView, Selected, ViewHandlers } from '../reader/types.ts'
 import type { Place } from '../store.ts'
 import type { PlaceEvent } from '../sync.ts'
@@ -19,6 +20,10 @@ const MAX_HITS = 200
 /** Android's web view cannot save files. */
 const CAN_SAVE = !(isTauri() && /Android/.test(navigator.userAgent))
 type Panel = 'contents' | 'notes' | 'appearance'
+
+function stored(name: string): unknown {
+  try { return JSON.parse(localStorage.getItem(name) ?? 'null') } catch { return null }
+}
 
 /** Opens a book and returns a function that closes it. */
 export function showReader(root: HTMLElement, app: App, id: string, onBack: () => void, startWith: Panel | null = null) {
@@ -48,10 +53,12 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   const stop = new AbortController()
   const { signal } = stop
   const reading = keepAwake(signal)
+  const pace = new Pace(stored('pace'))
 
   const title = h('span', { className: 'reader-title' })
   const label = h('span', { className: 'chapter' })
   const amount = h('output', { className: 'amount' })
+  const left = h('span', { className: 'time-left' })
   const slider = h('input', {
     type: 'range', min: 0, max: 1, step: 'any', value: 0, 'aria-label': 'Place in the book',
     onInput: () => { amount.textContent = percent(slider.valueAsNumber) },
@@ -63,13 +70,18 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   const message = h('div', { className: 'reader-message' }, h('p', {}, 'Opening…'))
   const page = h('div', { className: 'reader-page' }, message)
   const side = h('div', { className: 'reader-side' })
+  const corner = h('button', {
+    className: 'ribbon-corner', disabled: true, 'aria-label': 'Bookmark this page', title: 'Bookmark this page (B)', 'aria-pressed': 'false',
+    // Without taking the focus, so that the keys go on turning pages.
+    onMousedown: (event: Event) => event.preventDefault(), onClick: () => void toggleBookmark(),
+  })
   const onPage = h('button', { className: 'button on-page', hidden: true, onClick: () => toggle('notes') })
   const screen = h('main', { className: 'reader bars' },
     page,
     h('header', { className: 'reader-top' },
       h('button', { className: 'button quiet', onClick: onBack }, 'Library'), title, contents, noted, looks),
-    h('footer', { className: 'reader-bottom' }, label, slider, amount),
-    onPage, side)
+    h('footer', { className: 'reader-bottom' }, label, slider, left, amount),
+    corner, onPage, side)
   contents.disabled = noted.disabled = looks.disabled = true
 
   const handlers: ViewHandlers = {
@@ -84,6 +96,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       }
       keepClear()
       showOnPage()
+      showTime(move.byReader)
       label.textContent = move.label
       amount.textContent = percent(move.fraction)
       slider.value = String(move.fraction)
@@ -161,7 +174,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   function showMarker({ box, text, locator }: Selected) {
     const done = () => { view?.deselect(); handlers.onSelect(null) }
     const draft = (color: Color): Draft => ({ book: id, locator, fraction: now?.fraction ?? 0, quote: text.slice(0, MAX_QUOTE), text: '', color })
-    const mine = () => notes.find(n => !n.by && n.locator === locator)
+    const mine = () => notes.find((n): n is Note & { color: Color } => !n.by && n.locator === locator && !isBookmark(n))
     const mark = async (color: Color) => {
       const note = mine()
       if (!note) return app.notes.add(draft(color))
@@ -183,7 +196,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
 
   const isAhead = (note: Note) => !!note.by && hideAhead && !revealed.has(note.id) && note.fraction > reached
   const paintMarks = () => view?.setMarks([
-    ...notes.filter(n => n.quote).map(n => ({ locator: n.locator, quote: n.quote, color: COLORS[n.color], style: n.by ? 'line' : 'mark', commented: !!n.text }) as const),
+    ...notes.filter(n => n.quote).map(n => ({ locator: n.locator, quote: n.quote, color: colorOf(n), style: n.by ? 'line' : 'mark', commented: !!n.text }) as const),
     ...hit ? [hit] : [],
   ])
   function setHit(found: Hit | null) {
@@ -191,9 +204,38 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
     hit = found && { locator: found.locator, quote: found.match, color: '#e0662f', style: 'hit' }
     paintMarks()
   }
-  /** Says so if a page that is a picture has notes. */
+  const bookmarksHere = () => notes.filter(n => isBookmark(n) && view?.shows(n.locator))
+  let marking = false
+  async function toggleBookmark() {
+    if (marking) return
+    marking = true
+    try {
+      const here = bookmarksHere(), top = view?.top()
+      if (here.length) await removeBookmarks(here)
+      else if (top && now) await app.notes.add({ book: id, locator: top.locator, fraction: now.fraction, quote: '', text: top.text, color: 'bookmark' })
+      await loadNotes()
+    } finally { marking = false }
+  }
+  async function removeBookmarks(gone: Note[]) {
+    for (const note of gone) await app.notes.remove(note.id)
+    toast(gone.length === 1 ? 'Bookmark removed' : `${gone.length} bookmarks removed`, { label: 'Undo', run: () => {
+      for (const { book, locator, fraction, quote, text, color } of gone) void app.notes.add({ book, locator, fraction, quote, text, color })
+    } })
+  }
+
+  function showTime(byReader: boolean) {
+    const spot = view?.spot()
+    if (!spot) return void (left.textContent = '')
+    if (!byReader) pace.pause()
+    if (pace.at(spot, performance.now())) localStorage.setItem('pace', JSON.stringify(pace))
+    const minutes = spot.left && pace.minutes(spot.left)
+    left.textContent = minutes ? timeLeft(minutes) : ''
+  }
+
+  /** The ribbon on a page with a bookmark. Also says so if a page that is a picture has notes. */
   function showOnPage() {
-    const here = type === 'pages' ? notes.filter(n => n.locator === now?.locator).length : 0
+    corner.setAttribute('aria-pressed', String(bookmarksHere().length > 0))
+    const here = type === 'pages' ? notes.filter(n => n.locator === now?.locator && !isBookmark(n)).length : 0
     onPage.hidden = !here
     onPage.textContent = here === 1 ? '1 note on this page' : `${here} notes on this page`
   }
@@ -268,8 +310,9 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       notes, isAhead, hideAhead,
       onHideAhead: on => { hideAhead = on; localStorage.setItem('hideAhead', on ? 'yes' : 'no'); drawSide() },
       onReveal: note => { revealed.add(note.id); drawSide() },
-      onGo: note => { toggle(null); void visit(note.locator, 'Showing a note') },
+      onGo: note => { toggle(null); void visit(note.locator, isBookmark(note) ? 'Showing a bookmark' : 'Showing a note') },
       onOpen: note => showNote(screen, app, note),
+      onRemoveBookmark: note => void removeBookmarks([note]),
       onAddHere: type === 'pages' ? () => showNote(screen, app, { book: id, locator: now!.locator, fraction: now!.fraction, quote: '', text: '', color: 'yellow' }) : null,
       onExport: () => void exportNotes(), exportLabel: CAN_SAVE ? 'Save as text file' : 'Copy all notes',
       onClose: () => toggle(null),
@@ -303,6 +346,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       if (event.key === 'Escape' && !event.target.closest('dialog')) toggle(null)
       return
     }
+    if (event.code === 'KeyB' && !event.repeat && view) return void toggleBookmark()
     const scrolling = type === 'flow' && appearance.flow === 'scroll'
     const action = {
       ArrowRight: () => view?.next(), PageDown: () => view?.next(), ' ': () => event.shiftKey ? view?.prev() : view?.next(),
@@ -323,8 +367,17 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
     for (const [button, panel] of [[contents, 'contents'], [noted, 'notes'], [looks, 'appearance']] as const)
       button.setAttribute('aria-expanded', String(open === panel))
     drawSide()
+    // One step in the history while something is open, so that Back closes it.
+    if (open && !history.state?.over) history.pushState({ ...history.state, over: true }, '')
+    else if (!open && history.state?.over) history.back()
     if (open === 'notes') void app.notes.seen(notes.filter(n => n.unread).map(n => n.id))
   }
+
+  addEventListener('popstate', () => {
+    if (!open || history.state?.book !== id || history.state.over) return
+    for (const dialog of screen.querySelectorAll('dialog')) dialog.close()
+    toggle(null)
+  }, { signal })
 
   function paint() {
     const { bg, fg } = colorsOf(appearance)
@@ -361,7 +414,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
     await loadNotes()
     paintMarks()
     message.remove()
-    contents.disabled = noted.disabled = looks.disabled = false
+    contents.disabled = noted.disabled = looks.disabled = corner.disabled = false
     if (startWith) toggle(startWith)
     if (book.place) screen.classList.remove('bars')
     // The place may have changed while the book was being laid out.
@@ -386,7 +439,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   const sendNow = () => { if (unsent) app.sync.sendLast(id, unsent) }
   addEventListener('pagehide', sendNow, { signal })
   // Android may freeze the app as soon as it is out of sight.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendNow() }, { signal })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendNow(); pace.pause() }, { signal })
   start().catch(error => {
     if (signal.aborted) return
     console.error(error)

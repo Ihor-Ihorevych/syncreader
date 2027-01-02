@@ -1,5 +1,6 @@
 import '../../vendor/foliate-js/view.js'
 import { bookCss, type Appearance } from '../appearance.ts'
+import type { Spot } from '../pace.ts'
 import { excerpt, findAll, PageText } from './find.ts'
 import { zoneOf, type FlowBook, type FlowTocItem, type Hit, type Mark, type ReaderView, type TocItem, type ViewHandlers } from './types.ts'
 
@@ -33,6 +34,7 @@ interface FoliateView extends HTMLElement {
 }
 
 const MAX_FOOTNOTE = 2000
+const MAX_TOP = 120
 /** The name under which the line for the same text is drawn. */
 const SAME = 'same-text'
 
@@ -109,6 +111,8 @@ export class FlowView implements ReaderView {
   #edges = { start: false, end: false }
   #marks: Mark[] = []
   #sameText: string | null = null
+  /** What the table of contents leads to, by chapter file. Worked out when first needed. */
+  #entries: Map<number, NonNullable<Resolved>[]> | null = null
   /** Set while a tap is handled: it put a selection away, or it was on marked text. */
   #hadSelection = false
   #onMarked = false
@@ -214,6 +218,55 @@ export class FlowView implements ReaderView {
       const range = rangeOf(shown.doc, resolved, mark.quote)
       if (range) shown.overlayer.add(mark.locator, range, rects => drawMark(rects, mark))
     }
+  }
+
+  top() {
+    const [shown] = this.element.renderer?.getContents() ?? [], location = this.element.lastLocation
+    if (!shown || location?.range.startContainer.ownerDocument !== shown.doc) return null
+    const { range, cfi } = location, page = new PageText(shown.doc.body)
+    const start = page.at(range.startContainer, range.startOffset), here = page.text.slice(start, page.at(range.endContainer, range.endOffset))
+    const word = /\S+/.exec(here)
+    if (!word) return { locator: cfi, text: '' } // a picture
+    const from = start + word.index, text = here.slice(word.index).replace(/\s+/g, ' ').trim()
+    return {
+      locator: this.element.getCFI(shown.index, page.range({ start: from, end: from + word[0].length })),
+      text: text.length > MAX_TOP ? `${text.slice(0, MAX_TOP).replace(/\s\S*$/, '')}…` : text,
+    }
+  }
+
+  spot(): Spot | null {
+    const [shown] = this.element.renderer?.getContents() ?? [], page = this.element.lastLocation?.range
+    if (!shown || page?.startContainer.ownerDocument !== shown.doc) return null
+    const { index: section, doc } = shown
+    const at = (node: Node, offset: number) => {
+      const before = doc.createRange()
+      before.setStart(doc.body, 0)
+      before.setEnd(node, offset)
+      return before.toString().length
+    }
+    const start = at(page.startContainer, page.startOffset), end = at(page.endContainer, page.endOffset), length = doc.body.textContent.length
+    return { section, start, end, length, left: this.#chapterEnd(shown, at, end, length) - start || null }
+  }
+
+  /** Where the chapter ends, counted from the start of this file: at the next entry in the table of contents, which may be files away. */
+  #chapterEnd({ index, doc }: { index: number; doc: Document }, at: (node: Node, offset: number) => number, end: number, length: number) {
+    if (!this.toc.length) return NaN
+    if (!this.#entries) {
+      this.#entries = new Map()
+      for (const { target } of this.toc) {
+        const entry = this.element.resolveNavigation(target)
+        if (entry && entry.index >= 0) this.#entries.set(entry.index, [...this.#entries.get(entry.index) ?? [], entry])
+      }
+    }
+    const next = (this.#entries.get(index) ?? []).flatMap(({ anchor }) => {
+      const found = anchor?.(doc)
+      return !found ? [] : 'startContainer' in found ? at(found.startContainer, found.startOffset) : at(found, 0)
+    }).filter(place => place >= end)
+    if (next.length) return Math.min(...next)
+    const { sections } = this.#book
+    let size = 0
+    for (let i = index + 1; i < sections.length && !this.#entries.has(i) && sections[i].linear !== 'no'; i++) size += sections[i].size
+    return length + size * length / Math.max(1, sections[index].size)
   }
 
   isLow(locator: string) {

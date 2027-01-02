@@ -40,6 +40,8 @@ export class Notes {
     return this.#db.prepare('SELECT book_id FROM notes WHERE id = ? AND user_id = ? AND NOT deleted').get(id, userId)?.book_id
   }
 
+  isBookmark(id) { return this.#db.prepare('SELECT color FROM notes WHERE id = ?').get(id)?.color === 'bookmark' }
+
   /** These return who has to hear about it, or null if there was nothing to change. */
   remove(userId, id) {
     if (!this.bookOf(userId, id)) return null

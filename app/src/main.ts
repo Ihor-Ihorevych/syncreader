@@ -60,10 +60,14 @@ async function start(session: Session) {
   }
 
   // Opening a book is a step in the browser history, so the Back button and gesture close it.
-  const route = () => void go(() => {
-    const id = history.state?.book as string | undefined
-    return id
-      ? showReader(root, app, id, () => history.back(), history.state.panel)
+  // What is open over the book is one more step, which the reader looks after.
+  let shown: string | null | undefined
+  const route = () => {
+    const id = (history.state?.book as string | undefined) ?? null
+    if (id === shown) return
+    shown = id
+    void go(() => id
+      ? showReader(root, app, id, leaveBook, history.state.panel)
       : showLibrary(root, app, {
         onOpen: open,
         onLogout: async () => {
@@ -74,12 +78,14 @@ async function start(session: Session) {
           void app.api.logout().catch(() => {})
           await end()
         },
-      })
-  })
+      }))
+  }
+  const leaveBook = () => history.go(history.state?.over ? -2 : -1)
 
-  const open = (book: string, panel?: 'notes') => {
+  const open = async (book: string, panel?: 'notes') => {
     const last = history.state?.book as string | undefined
     if (last === book) return
+    if (history.state?.over) await new Promise(done => { addEventListener('popstate', done, { once: true }); history.back() })
     // Back always leads to the library.
     if (last) history.replaceState({ book, panel }, '')
     else history.pushState({ book, panel }, '')
@@ -92,8 +98,8 @@ async function start(session: Session) {
     if (!files.length || ended) return
     const ids = await addBooks(app, files, files.length === 1)
     if (ended) return
-    if (files.length > 1) { if (history.state?.book) history.back() }
-    else if (ids.length) open(ids[0])
+    if (files.length > 1) { if (history.state?.book) leaveBook() }
+    else if (ids.length) await open(ids[0])
   }
   let taking = Promise.resolve()
   const onOpened = () => { taking = taking.then(takeOpened).catch(console.error) }
@@ -116,6 +122,7 @@ async function start(session: Session) {
   })
   addEventListener('popstate', route)
   route()
+  if (history.state?.over) history.back() // from before a reload
   onOpened()
   app.syncAll()
 }

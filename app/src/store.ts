@@ -3,6 +3,8 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 export type Kind = 'fb2' | 'epub' | 'mobi' | 'txt' | 'pdf' | 'comic'
 export interface Place { locator: string; fraction: number; readAt: number; device: string }
 
+export interface Series { name: string; number: number | null }
+
 export interface Book {
   /** SHA-256 of the file. */
   id: string
@@ -11,6 +13,8 @@ export interface Book {
   name: string
   title: string | null
   author: string | null
+  /** Missing if this version has not looked for it yet. */
+  series?: Series | null
   addedAt: number
   /** The friend who shared it. */
   from?: string | null
@@ -62,7 +66,7 @@ export class Store {
   async list() { return (await this.all()).filter(b => !b.deleting) }
 
   async add(
-    book: Pick<Book, 'id' | 'name' | 'kind'> & Partial<Pick<Book, 'title' | 'author'>>,
+    book: Pick<Book, 'id' | 'name' | 'kind'> & Partial<Pick<Book, 'title' | 'author' | 'series'>>,
     file: Blob, cover?: Blob | null,
   ) {
     await this.#change(book.id, old => ({
@@ -77,7 +81,7 @@ export class Store {
       : { ...blank, ...book, onServer: true, place, serverReadAt: place?.readAt ?? 0 }))!
   }
 
-  async addFile(id: string, file: Blob, details: Partial<Pick<Book, 'kind' | 'title' | 'author'>> = {}, cover?: Blob | null) {
+  async addFile(id: string, file: Blob, details: Partial<Pick<Book, 'kind' | 'title' | 'author' | 'series'>> = {}, cover?: Blob | null) {
     await this.#change(id, old => old && { ...old, ...details, hasFile: true }, { file, cover })
   }
 

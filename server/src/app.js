@@ -12,7 +12,8 @@ import { sendPage } from './web.js'
 const MAX_JSON = 64 * 1024
 const MAX_BOOK = 500 * 1024 * 1024
 const WINDOW_MS = 15 * 60_000
-const COLORS = ['yellow', 'green', 'blue', 'pink']
+/** What a note looks like. A bookmark is a note without a colour. */
+const COLORS = ['yellow', 'green', 'blue', 'pink', 'bookmark']
 /** Where the packaged Windows and Android apps load their pages from. */
 export const APP_ORIGINS = ['http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost']
 
@@ -229,7 +230,7 @@ export function createApp({
 
   function shareNote({ res, token, session, id, second }) {
     const book = notes.bookOf(session.userId, id)
-    if (!book) throw new HttpError(404, 'No such note')
+    if (!book || notes.isBookmark(id)) throw new HttpError(404, 'No such note')
     const { name, other } = named(second)
     if (!other || !friends.areFriends(session.userId, other.id)) throw new HttpError(403, `You and ${name} are not friends`)
     if (!library.share(session.userId, other.id, book)) throw new HttpError(404, 'The book of this note is not on the server')

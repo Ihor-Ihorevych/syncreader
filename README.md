@@ -8,7 +8,9 @@ A book reader for Windows and Android that remembers your page across devices, w
 - **Sync:** books and places. With two devices open, one follows the other within about a second. A line in the margin shows which text was on the other screen. Reading offline works and is synced later.
 - **Friends:** invite people on your server by nickname and share books with them. Everyone keeps their own place.
 - **Notes:** mark text, write comments, and share a single one with a friend, who can reply. Notes further on than a friend has read stay hidden until they get there.
+- **Bookmarks:** tap the top right corner of a page, or press B. The ribbon is on the same words on every device.
 - **Search:** in every kind of book, PDF too.
+- **Library:** series in their order, finished books out of the way, and how long the rest of the chapter takes you.
 - **Opening files:** tap a book on the phone, or double-click it on the PC, and it joins your library and opens.
 - **On the phone:** the screen stays on while you read, and the volume keys turn pages.
 - **Look:** colours, fonts, text size, spacing and margins; turning pages or scrolling.

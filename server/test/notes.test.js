@@ -137,6 +137,16 @@ test('nobody can change, delete or share someone else\'s note', async t => {
   assert.equal((await s.notes(s.anna)).notes[0].text, 'Look!')
 })
 
+test('a bookmark is kept like a note, but cannot be shared', async t => {
+  const s = await setup(t)
+  await s.upload(s.anna, 'text')
+  await s.befriend(s.anna, 'guest', s.guest, 'anna')
+  assert.equal((await s.put(s.anna, s.id, draft({ color: 'bookmark', quote: '' }))).status, 200)
+  assert.equal((await s.notes(s.anna)).notes[0].color, 'bookmark')
+  assert.equal((await s.share(s.anna, s.id, 'guest')).status, 404)
+  assert.deepEqual((await s.notes(s.guest)).notes, [])
+})
+
 test('refuses notes that make no sense', async t => {
   const s = await setup(t)
   for (const wrong of [{ book: 'x' }, { locator: '' }, { fraction: 2 }, { quote: 5 }, { text: 'x'.repeat(10_001) }, { color: 'red;}' }, { ageMs: -1 }])

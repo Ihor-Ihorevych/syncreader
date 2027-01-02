@@ -3,11 +3,11 @@ import { makeBook } from '../vendor/foliate-js/view.js'
 import { makeFB2 } from '../vendor/foliate-js/fb2.js'
 import { isPicture, openComic } from './reader/comic.ts'
 import { decodeText, parseText } from './text.ts'
-import type { Kind } from './store.ts'
+import type { Kind, Series } from './store.ts'
 import type { FlowBook, PageSource } from './reader/types.ts'
 
 export type OpenBook = { type: 'flow'; book: FlowBook } | { type: 'pages'; source: PageSource }
-export interface Details { title: string; author: string | null; cover: Blob | null }
+export interface Details { title: string; author: string | null; series: Series | null; cover: Blob | null }
 
 export const ACCEPT = '.fb2,.fb2.zip,.fbz,.zip,.epub,.mobi,.azw,.azw3,.prc,.cbz,.txt,.pdf'
 export const FORMATS = 'FB2, EPUB, MOBI, AZW3, CBZ, TXT or PDF'
@@ -52,6 +52,7 @@ export async function detailsOf(opened: OpenBook, name: string): Promise<Details
     return {
       title: textOf(metadata?.title) || fromName,
       author: [metadata?.author].flat().map(a => textOf(a)).filter(Boolean).join(', ') || null,
+      series: seriesOf(metadata?.belongsTo?.series),
       cover: await shrink(async () => await book.getCover?.() ?? null),
     }
   }
@@ -60,12 +61,23 @@ export async function detailsOf(opened: OpenBook, name: string): Promise<Details
     // Many PDFs carry a leftover title from whatever program made them.
     title: source.title && !/\.(docx?|indd|tex|qxd|pdf)$|^(untitled|microsoft word)/i.test(source.title) ? source.title : fromName,
     author: source.author,
+    series: null,
     cover: await shrink(async () => {
       const canvas = document.createElement('canvas')
       await source.render(1, canvas, 480 / (await source.size(1)).width).done
       return new Promise(resolve => canvas.toBlob(resolve))
     }),
   }
+}
+
+/** The first series with a name. Numbers may be missing, or anything. */
+export function seriesOf(value: unknown): Series | null {
+  for (const series of [value].flat() as ({ name?: unknown; position?: unknown } | null | undefined)[]) {
+    const name = textOf(series?.name).replace(/\s+/g, ' ')
+    const number = parseFloat(String(series?.position ?? ''))
+    if (name) return { name, number: Number.isFinite(number) ? number : null }
+  }
+  return null
 }
 
 /** Names come as text, as {name}, or as one text per language. */

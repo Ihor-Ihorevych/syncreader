@@ -18,10 +18,10 @@ export interface RemoteNote {
   /** The marked text, or the page of a PDF. */
   locator: string
   fraction: number
-  /** The marked words. Empty for a page. */
+  /** The marked words. Empty for a page and for a bookmark, which has the first words of its page as `text`. */
   quote: string
   text: string
-  color: Color
+  color: Color | 'bookmark'
   editedAt: number
   /** The friend who shared it. Null for this account's own. */
   by: string | null
@@ -37,6 +37,9 @@ export interface Note extends RemoteNote {
   newReplies: Reply[]
   removedReplies: string[]
 }
+export const isBookmark = (note: Pick<RemoteNote, 'color'>) => note.color === 'bookmark'
+export const colorOf = ({ color }: Pick<RemoteNote, 'color'>) => color === 'bookmark' ? 'var(--ribbon)' : COLORS[color]
+
 export type Draft = Pick<Note, 'book' | 'locator' | 'fraction' | 'quote' | 'text' | 'color'>
 
 interface Schema extends DBSchema {

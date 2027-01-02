@@ -62,6 +62,8 @@ export class PageView implements ReaderView {
   // The pages are pictures, so nothing in them can be selected or marked.
   setMarks() {}
   deselect() {}
+  top() { return { locator: `page:${this.#page}`, text: '' } }
+  spot() { return null }
   isLow() { return false }
   // Pages are the same on every device.
   setSameText() {}

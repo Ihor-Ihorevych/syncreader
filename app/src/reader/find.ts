@@ -78,6 +78,15 @@ export class PageText {
   }
   #break() { if (this.text && !this.text.endsWith('\n')) this.text += '\n' }
 
+  /** Where in `text` this point of the page is. */
+  at(node: Node, offset: number) {
+    const own = this.#nodes.find(n => n.node === node)
+    if (own) return own.start + offset
+    const range = node.ownerDocument!.createRange()
+    range.setStart(node, offset)
+    return this.#nodes.find(n => range.comparePoint(n.node, 0) >= 0)?.start ?? this.text.length
+  }
+
   range({ start, end }: Span) {
     const nodeAt = (offset: number) => this.#nodes.findLast(n => n.start <= offset)!
     const from = nodeAt(start), to = nodeAt(end - 1)
