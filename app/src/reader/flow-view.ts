@@ -9,6 +9,7 @@ interface Renderer extends HTMLElement {
   start: number
   end: number
   viewSize: number
+  size: number
   getContents(): { index: number; doc: Document; overlayer?: Overlayer }[]
 }
 /** Draws over the text, and again whenever the layout changes. */
@@ -19,7 +20,7 @@ interface Overlayer {
 type Resolved = { index: number; anchor?: (doc: Document) => Element | Range | null } | null | undefined
 interface FoliateView extends HTMLElement {
   renderer: Renderer
-  lastLocation: { cfi: string; fraction?: number; tocItem?: { label?: string } } | null
+  lastLocation: { cfi: string; range: Range; fraction?: number; tocItem?: { label?: string } } | null
   open(book: FlowBook): Promise<void>
   init(options: { lastLocation?: string }): Promise<void>
   goTo(target: string): Promise<unknown>
@@ -32,6 +33,8 @@ interface FoliateView extends HTMLElement {
 }
 
 const MAX_FOOTNOTE = 2000
+/** The name under which the line for the same text is drawn. */
+const SAME = 'same-text'
 
 const hasSelection = (doc: Document) => {
   const selection = doc.getSelection()
@@ -54,7 +57,7 @@ function rangeOf(doc: Document, { anchor }: NonNullable<Resolved>, quote: string
 }
 
 const svg = (tag: string, attributes: Record<string, string | number>) => {
-  const element = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag) as SVGElement
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, String(value))
   return element
 }
@@ -67,7 +70,29 @@ function drawMark(rects: Iterable<DOMRect>, { color, style, commented }: Mark) {
   // Comments can be told from plain marks by their line.
   if (style === 'line' || commented) for (const { left, bottom, width } of all)
     group.append(svg('rect', { x: left, y: bottom - 2, width, height: 2 }))
-  return group as SVGElement
+  return group
+}
+
+const LINE = 3
+/** A line in the margin beside this text, in every column it is in. */
+function drawLine(rects: Iterable<DOMRect>, doc: Document, pageWidth: number, scrolled: boolean) {
+  const { paddingLeft, columnWidth, columnGap } = doc.defaultView!.getComputedStyle(doc.documentElement)
+  const margin = parseFloat(paddingLeft)
+  const column = pageWidth / Math.max(1, Math.round(pageWidth / (parseFloat(columnWidth) + parseFloat(columnGap))))
+  const spans = new Map<number, { top: number; bottom: number }>()
+  for (const { left, top, bottom, width, height } of rects) {
+    if (!width || !height) continue
+    const at = scrolled ? 0 : Math.floor(left / column), span = spans.get(at)
+    spans.set(at, { top: Math.min(top, span?.top ?? top), bottom: Math.max(bottom, span?.bottom ?? bottom) })
+  }
+  const group = svg('g', { 'data-same': '' })
+  // Lighter on dark pages.
+  group.style.fill = 'light-dark(#b3263a, #e0596c)'
+  for (const [at, { top, bottom }] of spans) {
+    const text = scrolled ? doc.body.getBoundingClientRect().left : at * column + margin
+    group.append(svg('rect', { x: text - LINE - Math.min(9, (margin - LINE) / 2), y: top, width: LINE, height: bottom - top, rx: LINE / 2 }))
+  }
+  return group
 }
 
 /** FB2, EPUB and TXT: text that is laid out to fit the screen. */
@@ -83,6 +108,7 @@ export class FlowView implements ReaderView {
   /** Whether the page was at an end of the chapter when it last came to rest. */
   #edges = { start: false, end: false }
   #marks: Mark[] = []
+  #sameText: string | null = null
   /** Set while a tap is handled: it put a selection away, or it was on marked text. */
   #hadSelection = false
   #onMarked = false
@@ -158,9 +184,30 @@ export class FlowView implements ReaderView {
     this.#drawMarks(marks)
   }
 
+  setSameText(locator: string | null) {
+    this.#sameText = locator
+    this.setMarks(this.#marks)
+  }
+
+  shows(locator: string) {
+    const range = this.#rangeHere(locator), page = this.element.lastLocation?.range
+    return !!range && page?.startContainer.ownerDocument === range.startContainer.ownerDocument
+      && range.compareBoundaryPoints(Range.END_TO_START, page) < 0 && range.compareBoundaryPoints(Range.START_TO_END, page) > 0
+  }
+
+  /** The text at this address, if it is in the chapter on screen. */
+  #rangeHere(locator: string) {
+    const [shown] = this.element.renderer?.getContents() ?? [], resolved = this.element.resolveNavigation(locator)
+    return shown && resolved?.index === shown.index ? rangeOf(shown.doc, resolved, '') : null
+  }
+
   #drawMarks(marks: Mark[]) {
     const [shown] = this.element.renderer?.getContents() ?? []
     if (!shown?.overlayer) return
+    // Before the marks, because a tap finds the last one drawn.
+    shown.overlayer.remove(SAME)
+    const same = this.#sameText && this.#rangeHere(this.#sameText)
+    if (same) shown.overlayer.add(SAME, same, rects => drawLine(rects, shown.doc, this.element.renderer.size, this.#scrolled))
     for (const mark of marks) {
       const resolved = this.element.resolveNavigation(mark.locator)
       if (resolved?.index !== shown.index) continue
@@ -172,7 +219,7 @@ export class FlowView implements ReaderView {
   isLow(locator: string) {
     const [shown] = this.element.renderer?.getContents() ?? [], resolved = this.element.resolveNavigation(locator)
     if (!shown || resolved?.index !== shown.index) return false
-    const box = resolved.anchor?.(shown.doc)?.getBoundingClientRect(), { top } = shown.doc.defaultView!.frameElement!.getBoundingClientRect()
+    const box = [...resolved.anchor?.(shown.doc)?.getClientRects() ?? []].find(r => r.width && r.height), { top } = shown.doc.defaultView!.frameElement!.getBoundingClientRect()
     return !!box && top + box.bottom > innerHeight / 2
   }
 

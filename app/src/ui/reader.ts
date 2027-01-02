@@ -34,6 +34,8 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   let hit: Mark | null = null
   /** The match or note that is being shown. */
   let visiting: string | null = null
+  /** What another device had on its screen, until the reader has read past it. */
+  let sameText: string | null = null
   /** How far this reader is, for hiding what friends wrote further on. */
   let reached = 0
   let hideAhead = localStorage.getItem('hideAhead') !== 'no'
@@ -73,7 +75,10 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       now = move
       if (move.byReader) reached = Math.max(reached, move.fraction)
       footnote?.remove()
-      if (move.byReader) visiting = null
+      if (move.byReader) {
+        visiting = null
+        if (sameText && !view?.shows(sameText)) setSame(null)
+      }
       keepClear()
       showOnPage()
       label.textContent = move.label
@@ -132,14 +137,20 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
     prompt = toast(text, { label: action, run })
   }
 
+  function setSame(locator: string | null) {
+    sameText = locator
+    view?.setSameText(locator)
+  }
+  /** Keeps messages off the first words of it. */
+  const showStart = (locator: string) => { visiting = locator; keepClear() }
+
   /** Shows another spot without counting it as reading, so the saved place stays. */
   async function visit(target: string, text: string) {
     const from = now?.locator
     await view?.show(target)
     if (!from || signal.aborted) return
     offer(text, 'Go back', () => { visiting = null; setHit(null); void view?.show(from) })
-    visiting = target
-    keepClear()
+    showStart(target)
   }
 
   /** What can be done with the selected text: beside it, or at the bottom on a phone, clear of Android's own menu. */
@@ -262,7 +273,8 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   }
 
   /** Goes somewhere the reader chose, and saves it as the place. */
-  async function choose(locator: string) {
+  async function choose(locator: string, fromOther = false) {
+    setSame(fromOther ? locator : null)
     await view?.show(locator)
     if (now) save({ ...now, locator })
   }
@@ -270,12 +282,15 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   function onPlace({ detail: { type, id: book, place } }: CustomEvent<PlaceEvent>) {
     if (book !== id || !view) return
     if (type === 'other')
-      return offer(`${place.device} was at ${percent(place.fraction)}`, 'Go there', () => void choose(place.locator))
+      return offer(`${place.device} was at ${percent(place.fraction)}`, 'Go there', () => void choose(place.locator, true))
     unsent = null
     reached = Math.max(reached, place.fraction)
     const from = own ??= now?.locator ?? null
+    setSame(place.locator)
     void view.show(place.locator)
-    if (from) offer(`Moved to where you stopped on ${place.device}`, 'Go back', () => void choose(from))
+    if (!from) return
+    offer(`Moved to where you stopped on ${place.device}`, 'Go back', () => void choose(from))
+    showStart(place.locator)
   }
 
   function onKey(event: KeyboardEvent) {
@@ -347,7 +362,9 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
     if (book.place) screen.classList.remove('bars')
     // The place may have changed while the book was being laid out.
     const latest = (await app.store.get(id))?.place
-    if (latest && !unsent && latest.locator !== book.place?.locator) await view.show(latest.locator)
+    if (!latest || unsent) return
+    if (latest.device !== app.session.device) setSame(latest.locator)
+    if (latest.locator !== book.place?.locator) await view.show(latest.locator)
   }
 
   paint()

@@ -57,7 +57,11 @@ export interface ReaderView {
   goToTarget(target: string): Promise<void>
   apply(appearance: Appearance): void
   setMarks(marks: Mark[]): void
-  /** Whether this spot is in the lower half of the screen. */
+  /** Draws a line beside the text that was on another device's screen, or removes it. */
+  setSameText(locator: string | null): void
+  /** Whether any of this text is on the screen. */
+  shows(locator: string): boolean
+  /** Whether the start of this text is in the lower half of the screen. */
   isLow(locator: string): boolean
   /** The matches, one chapter or page at a time. */
   search(query: string): AsyncGenerator<Hit[]>

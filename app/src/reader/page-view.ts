@@ -63,6 +63,9 @@ export class PageView implements ReaderView {
   setMarks() {}
   deselect() {}
   isLow() { return false }
+  // Pages are the same on every device.
+  setSameText() {}
+  shows(locator: string) { return pageOf(locator) === this.#page }
 
   async *search(query: string): AsyncGenerator<Hit[]> {
     for (let page = 1; page <= this.#source.count; page++) {
