@@ -1,6 +1,6 @@
 import { showAccount } from './account.ts'
 import type { App } from '../app.ts'
-import { ACCEPT, detailsOf, kindOf, openBook } from '../formats.ts'
+import { ACCEPT, detailsOf, FORMATS, kindOf, openBook, plainName } from '../formats.ts'
 import type { Book } from '../store.ts'
 import { hashOf } from '../sync.ts'
 import { invitations, showFriends, showShare } from './friends.ts'
@@ -19,7 +19,7 @@ const SORTS = {
   author: { label: 'Author', compare: (a: Book, b: Book) => (a.author ?? '\uffff').localeCompare(b.author ?? '\uffff') || titleOf(a).localeCompare(titleOf(b)) },
 }
 const lastUsed = (book: Book) => Math.max(book.place?.readAt ?? 0, book.addedAt)
-export const titleOf = (book: Book) => book.title ?? book.name.replace(/\.(fb2\.zip|fbz|zip|fb2|epub|txt|pdf)$/i, '').replaceAll('_', ' ')
+export const titleOf = (book: Book) => book.title ?? plainName(book.name)
 
 /** Shows the library and returns a function that stops it. */
 export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: { onOpen: (id: string, panel?: 'notes') => void; onLogout: () => void }) {
@@ -113,9 +113,12 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     panel.addEventListener('toggle', e => { if ((e as ToggleEvent).newState === 'closed') void render() })
     panel.addEventListener('beforetoggle', e => {
       if ((e as ToggleEvent).newState !== 'open') return
-      const { right, bottom } = button.getBoundingClientRect()
-      panel.style.top = `${Math.min(bottom + 4, innerHeight - 150)}px`
-      panel.style.right = `${document.documentElement.clientWidth - right}px`
+      // Opens towards the side with more room, and is never larger than that.
+      const { left, right, top, bottom } = button.getBoundingClientRect()
+      const width = document.documentElement.clientWidth, up = top > innerHeight - bottom, toLeft = right > width - left
+      panel.style.inset = `${up ? 'auto' : `${bottom + 4}px`} ${toLeft ? `${width - right}px` : 'auto'} ${up ? `${innerHeight - top + 4}px` : 'auto'} ${toLeft ? 'auto' : `${left}px`}`
+      panel.style.maxWidth = `${(toLeft ? right : width - left) - 8}px`
+      panel.style.maxHeight = `${(up ? top : innerHeight - bottom) - 12}px`
     })
     return [button, panel]
   }
@@ -139,7 +142,7 @@ export function showLibrary(root: HTMLElement, app: App, { onOpen, onLogout }: {
     if (!all.length) {
       content.replaceChildren(h('div', { className: 'empty' },
         h('h2', {}, 'Your library is empty'),
-        h('p', {}, 'Add FB2, EPUB, TXT or PDF files, or drop them anywhere on this window.'),
+        h('p', {}, `Add ${FORMATS} files, or drop them anywhere on this window.`),
         h('button', { className: 'button primary', onClick: pick }, 'Add books')))
       return
     }
@@ -192,25 +195,29 @@ export async function fetchBook(app: App, book: Book) {
 const close = (opened: Awaited<ReturnType<typeof openBook>>) =>
   opened.type === 'flow' ? opened.book.destroy?.() : opened.source.destroy()
 
-export async function addBooks(app: App, files: File[]) {
-  if (!files.length) return
+/** Adds these files and returns the books they are. If `quiet`, only says what went wrong. */
+export async function addBooks(app: App, files: File[], quiet = false) {
+  const ids: string[] = []
+  if (!files.length) return ids
   const note = toast('Adding books…', undefined, 3_600_000)
   const failed: string[] = []
   let added = 0
   for (const [i, file] of files.entries()) {
     if (files.length > 1) note.update(`Adding book ${i + 1} of ${files.length}…`)
     try {
+      if (!file.size) throw new Error("the file is empty or can't be read")
       const id = await hashOf(file)
       const known = await app.store.get(id)
-      if (known?.hasFile && !known.deleting) continue
+      if (known?.hasFile && !known.deleting) { ids.push(id); continue }
       const kind = await kindOf(file, file.name)
-      if (!kind) throw new Error('only FB2, EPUB, TXT and PDF files can be added')
+      if (!kind) throw new Error(`only ${FORMATS} files can be added`)
       const opened = await openBook(file, kind, file.name)
       const { cover, ...details } = await detailsOf(opened, file.name)
       close(opened)
       // Copied, because the original may be moved or deleted later.
       await app.store.add({ id, kind, name: file.name, ...details }, new Blob([await file.arrayBuffer()]), cover)
       app.sync.problems.delete(id)
+      ids.push(id)
       added++
       app.dispatchEvent(new Event('change'))
     } catch (error) {
@@ -219,6 +226,7 @@ export async function addBooks(app: App, files: File[]) {
   }
   note.close()
   if (failed.length) toast(failed.length === 1 ? `Couldn't add ${failed[0]}` : `Couldn't add ${failed.length} files. ${failed.slice(0, 3).join('; ')}`, undefined, 15_000)
-  else toast(added === 0 ? 'Already in your library' : added === 1 ? 'Added 1 book' : `Added ${added} books`)
+  else if (!quiet) toast(added === 0 ? 'Already in your library' : added === 1 ? 'Added 1 book' : `Added ${added} books`)
   void app.sync.transfer()
+  return ids
 }

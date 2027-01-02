@@ -62,15 +62,13 @@ impl Native {
 pub struct Native(tauri::plugin::PluginHandle<tauri::Wry>);
 
 #[cfg(mobile)]
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    app.plugin(
-        tauri::plugin::Builder::<tauri::Wry>::new("updates")
-            .setup(|app, api| {
-                app.manage(Native(api.register_android_plugin("app.syncreader.reader", "UpdatePlugin")?));
-                Ok(())
-            })
-            .build(),
-    )
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("updates")
+        .setup(|app, api| {
+            app.manage(Native(api.register_android_plugin("app.syncreader.reader", "UpdatePlugin")?));
+            Ok(())
+        })
+        .build()
 }
 
 #[cfg(mobile)]

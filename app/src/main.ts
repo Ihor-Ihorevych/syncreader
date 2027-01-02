@@ -1,9 +1,10 @@
 import { App, loadSession, saveSession, type Session } from './app.ts'
 import { FONT_FACES } from './appearance.ts'
 import type { Note } from './notes.ts'
+import { openedFiles } from './opened.ts'
 import type { Book } from './store.ts'
 import { confirm, h, toast } from './ui/dom.ts'
-import { showLibrary, titleOf } from './ui/library.ts'
+import { addBooks, showLibrary, titleOf } from './ui/library.ts'
 import { showLogin } from './ui/login.ts'
 import { showReader } from './ui/reader.ts'
 import { updates } from './updates.ts'
@@ -45,6 +46,7 @@ async function start(session: Session) {
     if (ended) return
     ended = true
     removeEventListener('popstate', route)
+    removeEventListener('opened-files', onOpened)
     // Another tab may have logged in again already.
     const newer = loadSession()
     const signedOut = { ...session, token: null }
@@ -75,7 +77,28 @@ async function start(session: Session) {
       })
   })
 
-  const open = (book: string, panel?: 'notes') => { history.pushState({ book, panel }, ''); route() }
+  const open = (book: string, panel?: 'notes') => {
+    const last = history.state?.book as string | undefined
+    if (last === book) return
+    // Back always leads to the library.
+    if (last) history.replaceState({ book, panel }, '')
+    else history.pushState({ book, panel }, '')
+    route()
+  }
+
+  /** Books that were opened with the app, from the file manager for example. */
+  async function takeOpened() {
+    const files = await openedFiles()
+    if (!files.length || ended) return
+    const ids = await addBooks(app, files, files.length === 1)
+    if (ended) return
+    if (files.length > 1) { if (history.state?.book) history.back() }
+    else if (ids.length) open(ids[0])
+  }
+  let taking = Promise.resolve()
+  const onOpened = () => { taking = taking.then(takeOpened).catch(console.error) }
+  addEventListener('opened-files', onOpened)
+
   app.addEventListener('news', async event => {
     const note = (event as CustomEvent<Note>).detail
     const book = await app.store.get(note.book)
@@ -93,6 +116,7 @@ async function start(session: Session) {
   })
   addEventListener('popstate', route)
   route()
+  onOpened()
   app.syncAll()
 }
 

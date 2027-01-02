@@ -95,7 +95,7 @@ function drawLine(rects: Iterable<DOMRect>, doc: Document, pageWidth: number, sc
   return group
 }
 
-/** FB2, EPUB and TXT: text that is laid out to fit the screen. */
+/** FB2, EPUB, Kindle and TXT: text that is laid out to fit the screen. */
 export class FlowView implements ReaderView {
   readonly element = document.createElement('foliate-view') as FoliateView
   readonly toc: TocItem[]

@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { zipSync } from 'fflate'
-import { epub, fb2, pdf, toBytes, words } from './books.ts'
+import { comic, epub, fb2, mobi, pdf, png, toBytes, words } from './books.ts'
 import { setup, startBrowser, stopBrowser, until } from './devices.ts'
 
 before(startBrowser)
@@ -78,7 +78,7 @@ test('files that are not books are refused by name, and good ones beside them ar
     { name: 'photo.txt', mimeType: '', buffer: Buffer.from([0xff, 0xd8, 0, 0, 1]) },
     { name: 'good.txt', mimeType: '', buffer: Buffer.from('Привет') },
   ])
-  await pc.toast("Couldn't add photo.txt: only FB2, EPUB, TXT and PDF files can be added").waitFor()
+  await pc.toast("Couldn't add photo.txt: only FB2, EPUB, MOBI, AZW3, CBZ, TXT or PDF files can be added").waitFor()
   await pc.book('good').waitFor()
   await pc.add('copy.txt', 'Привет')
   await pc.toast('Already in your library').waitFor()
@@ -104,4 +104,64 @@ test('a footnote can be followed and left again without losing the place', async
   await pc.page.waitForTimeout(1200)
   assert.deepEqual(placeOnServer(), saved)
   assert.equal((await pc.where()).chapter, 0)
+})
+
+test('Kindle books open and sync like the others, and protected ones are refused clearly', async t => {
+  const { device } = await setup(t)
+  const pc = await device('PC'), phone = await device('Phone')
+  await pc.add('b.azw3', mobi())
+  await pc.openBook('Киндл')
+  assert.match(await pc.inBook(doc => doc.body.textContent!), /^\s*Глава 1/)
+  await pc.slide(0.7); await pc.press('ArrowRight')
+  const left = await pc.where()
+  assert.equal(left.chapter, 1)
+  await phone.page.getByText(/^You stopped at \d+% on PC/).waitFor()
+  await phone.openBook('Киндл')
+  const there = await phone.where()
+  assert.ok(there.chapter === 1 && there.start <= left.start && left.start < there.end)
+  await phone.back()
+  assert.match(await phone.book('Киндл').textContent() ?? '', /read/)
+  await pc.back()
+  await pc.add('locked.mobi', mobi({ title: 'Замок', locked: true }))
+  await pc.toast(/locked\.mobi.*copy-protected/).waitFor()
+  assert.equal(await pc.book('Замок').count(), 0)
+  assert.deepEqual([...pc.errors, ...phone.errors], [])
+})
+
+test('comics show a picture per page, in the order of their numbers, and sync', async t => {
+  const { device, placeOnServer } = await setup(t)
+  const pc = await device('PC'), phone = await device('Phone')
+  const file = comic()
+  await pc.add('Мой_комикс.cbz', file)
+  await pc.book('Мой комикс').locator('.cover img').waitFor()
+  await pc.openBook('Мой комикс')
+  const colour = (d: typeof pc) => d.page.locator('.page-view canvas').evaluate((c: HTMLCanvasElement) => [...c.getContext('2d')!.getImageData(c.width / 2, c.height / 2, 1, 1).data.slice(0, 3)].join())
+  await pc.page.getByLabel('Page 1', { exact: true }).waitFor()
+  assert.equal(await colour(pc), '255,0,0')
+  assert.equal(await pc.page.locator('.chapter').textContent(), 'Page 1 of 3')
+  await pc.page.keyboard.press('ArrowRight')
+  await pc.page.getByLabel('Page 2', { exact: true }).waitFor()
+  assert.equal(await colour(pc), '0,255,0')
+  const { width, height } = (await pc.page.locator('.page-view canvas').boundingBox())!
+  assert.ok(Math.abs(width / height - 600 / 450) < 0.02, `${width} x ${height}`)
+  await until(() => placeOnServer()?.locator === 'page:2', 'the page to reach the server')
+  await phone.comeBack()
+  await phone.openBook('Мой комикс')
+  await phone.page.getByLabel('Page 2', { exact: true }).waitFor()
+  await phone.page.keyboard.press('ArrowRight')
+  await phone.page.getByLabel('Page 3', { exact: true }).waitFor()
+  assert.equal(await colour(phone), '0,0,255')
+  await phone.openPanel('Contents')
+  await phone.page.getByLabel('Search in this book').fill('x')
+  await phone.page.getByText('Nothing found').waitFor()
+  await pc.back()
+  await pc.add('Same.zip', file)
+  await pc.toast('Already in your library').waitFor()
+  await pc.add('Pictures.zip', Buffer.from(zipSync({ 'a.png': png(20, 30, [9, 9, 9]) })))
+  await pc.openBook('Pictures')
+  await pc.page.getByLabel('Page 1', { exact: true }).waitFor()
+  await pc.back()
+  await pc.add('Other.zip', Buffer.from(zipSync({ 'a.png': png(20, 30, [9, 9, 9]), 'setup.exe': Buffer.from([1, 2, 3]) })))
+  await pc.toast(/Couldn't add Other\.zip/).waitFor()
+  assert.deepEqual([...pc.errors, ...phone.errors], [])
 })

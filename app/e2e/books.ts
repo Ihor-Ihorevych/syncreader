@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from 'node:zlib'
 import { zipSync, strToU8 } from 'fflate'
 
 let seed = 7
@@ -49,3 +50,48 @@ export function pdf(pages: number) {
   out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`
   return Buffer.from(`${out}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`)
 }
+
+/** A Kindle book in the old format, with one chapter for each text. */
+export function mobi({ title = 'Киндл', chapters = [words(2500), words(2500)], locked = false } = {}) {
+  const text = Buffer.from(`<html><head><guide></guide></head><body>${chapters.map((c, i) => `<h2>Глава ${i + 1}</h2><p>${c}</p>`).join('<mbp:pagebreak/>')}</body></html>`)
+  const parts: Buffer[] = []
+  for (let i = 0; i < text.length; i += 4096) parts.push(text.subarray(i, i + 4096))
+  const field = (type: number, value: string) => {
+    const data = Buffer.from(value), head = Buffer.alloc(8)
+    head.writeUInt32BE(type, 0); head.writeUInt32BE(data.length + 8, 4)
+    return Buffer.concat([head, data])
+  }
+  const fields = [field(100, 'Автор Два'), field(503, title)]
+  const extra = Buffer.alloc(12)
+  extra.write('EXTH', 0); extra.writeUInt32BE(12 + fields.reduce((n, f) => n + f.length, 0), 4); extra.writeUInt32BE(fields.length, 8)
+  const name = Buffer.from(title), head = Buffer.alloc(248)
+  head.writeUInt16BE(1, 0); head.writeUInt32BE(text.length, 4); head.writeUInt16BE(parts.length, 8); head.writeUInt16BE(4096, 10); head.writeUInt16BE(locked ? 2 : 0, 12)
+  head.write('MOBI', 16); head.writeUInt32BE(232, 20); head.writeUInt32BE(2, 24); head.writeUInt32BE(65001, 28); head.writeUInt32BE(6, 36)
+  const first = Buffer.concat([head, extra, ...fields, name])
+  first.writeUInt32BE(first.length - name.length, 84); first.writeUInt32BE(name.length, 88); first[95] = 25
+  first.writeUInt32BE(parts.length + 1, 108); first.writeUInt32BE(0x40, 128); first.writeUInt32BE(0xffffffff, 244)
+  const records = [first, ...parts, Buffer.from([0xe9, 0x8e, 0x0d, 0x0a])], start = Buffer.alloc(78 + records.length * 8 + 2)
+  start.write('book', 0); start.write('BOOKMOBI', 60); start.writeUInt16BE(records.length, 76)
+  let at = start.length
+  records.forEach((record, i) => { start.writeUInt32BE(at, 78 + i * 8); at += record.length })
+  return Buffer.concat([start, ...records])
+}
+
+/** A picture in one colour. */
+export function png(width: number, height: number, rgb: number[]) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head[8] = 8; head[9] = 2
+  const row = Buffer.from([0, ...Array.from({ length: width }, () => rgb).flat()])
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))), chunk('IEND', Buffer.alloc(0))])
+}
+
+/** Three pages, red, green and blue, whose names only sort right as numbers, with files that are no pages. */
+export const comic = () => Buffer.from(zipSync({
+  'Vol 1/10.PNG': png(300, 450, [0, 0, 255]), 'Vol 1/2.png': png(600, 450, [0, 255, 0]), 'Vol 1/1.png': png(300, 450, [255, 0, 0]),
+  '__MACOSX/Vol 1/._1.png': strToU8('junk'), 'ComicInfo.xml': strToU8('<ComicInfo><Title>x</Title></ComicInfo>'),
+}))

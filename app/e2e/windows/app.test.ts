@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 // @ts-ignore: the server is plain JavaScript
@@ -15,13 +16,18 @@ const EXE = join(import.meta.dirname, '../../src-tauri/target/release/syncreader
 test('the Windows app reads, syncs, and remembers after a restart', async t => {
   const server = await startServer(t, { now: undefined })
   let app: ReturnType<typeof spawn> | undefined
-  const profile = tempDir(t, async () => { await stop(); await new Promise(r => setTimeout(r, 500)) })
+  const profile: string = tempDir(t, async () => {
+    await stop()
+    // Its browser processes take a moment longer to let go of their files.
+    await until(() => { try { rmSync(profile, { recursive: true, force: true }); return true } catch { return false } }, 'the app to close', 15_000)
+  })
   const stop = async () => { if (app && app.exitCode === null && app.kill()) await once(app, 'exit') }
   // Run as administrator, WebView2 ignores the variables below. GitHub does that, so there the port is set for the whole machine.
   const port = Number(process.env.APP_DEBUG_PORT) || 20_000 + Math.floor(Math.random() * 20_000)
 
-  async function start() {
-    app = spawn(EXE, { env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
+  const run = (files: string[], cwd?: string) => spawn(EXE, files, { cwd, env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
+  async function start(...files: string[]) {
+    app = run(files)
     const browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null), 'the app to start', 40_000)
     const page = await until(() => browser.contexts()[0]?.pages().find(p => p.url().includes('tauri')), 'the window')
     page.setDefaultTimeout(8000)
@@ -89,4 +95,23 @@ test('the Windows app reads, syncs, and remembers after a restart', async t => {
   await pc.openBook('Проверка')
   const again = await pc.where()
   assert.ok(again.chapter === left.chapter && again.start <= left.start && left.start < again.end)
+
+  // Files opened with the app: first one starts it, then others go to the window that is there.
+  await stop()
+  const folder = tempDir(t)
+  const first = join(folder, 'Первая книга.fb2'), big = join(folder, 'big.txt')
+  writeFileSync(first, toBytes(fb2({ title: 'Открытая' }), 'windows-1251'))
+  writeFileSync(big, Array.from({ length: 200 }, (_, i) => `Глава ${i + 1}\n${`${'Большая книга. '.repeat(20)}\n`.repeat(100)}`).join('')) // more than one part
+  pc = await start(first)
+  await pc.page.locator('.reader-title', { hasText: 'Открытая' }).waitFor()
+  await pc.ready()
+  const second = run(['big.txt'], folder)
+  const [code] = await once(second, 'exit')
+  assert.equal(code, 0)
+  await pc.page.locator('.reader-title', { hasText: 'big' }).waitFor()
+  await pc.ready()
+  assert.match(await pc.inBook(doc => doc.body.textContent!.slice(0, 40)), /Глава 1\s*Большая книга/)
+  await pc.back()
+  await pc.book('Открытая').waitFor()
+  assert.deepEqual(pc.errors, [])
 })

@@ -90,7 +90,7 @@ h1, h2 { font-weight: 600; line-height: 1.2; text-wrap: balance; }
 .book-note { font-size: 14px; color: var(--soft); padding-right: 30px; }
 .more { position: absolute; right: -6px; bottom: 0; width: 34px; height: 34px; border-radius: 6px; text-align: center; font-weight: 600; color: var(--soft); }
 .more:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
-.menu { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: 0 8px 24px -6px rgb(0 0 0 / .4); }
+.menu { position: fixed; inset: auto; margin: 0; padding: 5px; width: max-content; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); color: var(--ink); box-shadow: 0 8px 24px -6px rgb(0 0 0 / .4); }
 .menu button { display: block; width: 100%; padding: 8px 12px; border-radius: 4px; }
 .menu button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
 .menu .danger { color: var(--danger); }

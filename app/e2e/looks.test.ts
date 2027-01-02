@@ -118,3 +118,23 @@ test('the layout can change while a chapter is still loading', async t => {
   assert.ok(await caught() >= 2, 'the moment was never caught')
   assert.deepEqual(pc.errors, [])
 })
+
+test('the menu of a book stays on the screen, wherever the book is', async t => {
+  const { device } = await setup(t)
+  const phone = await device('Phone')
+  await phone.page.addStyleTag({ content: 'html { font-size: 130% }' }) // as with Android's larger text
+  for (const title of ['Перша', 'Друга', 'Третя']) await phone.add(`${title}.fb2`, fb2({ title, encoding: 'utf-8' }))
+  for (const height of [620, 700, 800]) {
+    await phone.page.setViewportSize({ width: 390, height })
+    for (const more of await phone.page.locator('.more').all()) {
+      await more.click()
+      const items = phone.page.locator('.menu:popover-open button')
+      assert.ok(await items.count() >= 2)
+      for (const item of await items.all()) {
+        const box = (await item.boundingBox())!
+        assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= 390 && box.y + box.height <= height, `${await item.textContent()} at ${JSON.stringify(box)} of ${height}`)
+      }
+      await phone.page.keyboard.press('Escape')
+    }
+  }
+})

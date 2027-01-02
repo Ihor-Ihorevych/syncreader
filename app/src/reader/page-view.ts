@@ -4,7 +4,7 @@ import { zoneOf, type Hit, type PageSource, type ReaderView, type TocItem, type 
 
 const MAX_PIXELS = 16_000_000
 
-/** PDF: pages with a fixed layout, shown one at a time. */
+/** PDF and comics: pages with a fixed layout, shown one at a time. */
 export class PageView implements ReaderView {
   readonly element = document.createElement('div')
   readonly toc: TocItem[]

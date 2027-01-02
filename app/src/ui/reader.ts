@@ -1,5 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core'
 import type { App } from '../app.ts'
+import { keepAwake } from '../awake.ts'
 import { colorsOf, isDark, loadAppearance, saveAppearance } from '../appearance.ts'
 import { openBook } from '../formats.ts'
 import { COLORS, type Color, type Draft, type Note } from '../notes.ts'
@@ -46,6 +47,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   let footnote: HTMLElement | null = null
   const stop = new AbortController()
   const { signal } = stop
+  const reading = keepAwake(signal)
 
   const title = h('span', { className: 'reader-title' })
   const label = h('span', { className: 'chapter' })
@@ -76,6 +78,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       if (move.byReader) reached = Math.max(reached, move.fraction)
       footnote?.remove()
       if (move.byReader) {
+        reading()
         visiting = null
         if (sameText && !view?.shows(sameText)) setSame(null)
       }
@@ -88,6 +91,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
       if (move.byReader) save(move)
     },
     onTap(zone) {
+      reading()
       if (footnote?.isConnected) return footnote.remove()
       if (side.childElementCount) return toggle(null)
       if (zone === 'middle' || (type === 'flow' && appearance.flow === 'scroll')) screen.classList.toggle('bars')
@@ -294,7 +298,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   }
 
   function onKey(event: KeyboardEvent) {
-    if (event.ctrlKey || event.altKey || event.metaKey) return
+    if (event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]')) return
     if (event.target instanceof HTMLElement && event.target.closest('input, select, button, textarea, dialog')) {
       if (event.key === 'Escape' && !event.target.closest('dialog')) toggle(null)
       return
@@ -370,6 +374,7 @@ export function showReader(root: HTMLElement, app: App, id: string, onBack: () =
   paint()
   root.replaceChildren(screen)
   addEventListener('keydown', onKey, { signal })
+  addEventListener('pointerdown', reading, { signal })
   app.addEventListener('place', onPlace as EventListener, { signal })
   app.addEventListener('change', async () => {
     if (view) void loadNotes()

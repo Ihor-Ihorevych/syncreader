@@ -1,6 +1,6 @@
 # SyncReader app
 
-Reads FB2 (also zipped), EPUB, TXT and PDF. Needs Node 24; building the Windows app also needs Rust and the Visual Studio C++ tools.
+Reads FB2 (also zipped), EPUB, MOBI, AZW3, CBZ, TXT and PDF. Needs Node 24; building the Windows app also needs Rust and the Visual Studio C++ tools.
 
 ```sh
 npm install

@@ -1,6 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 
-export type Kind = 'fb2' | 'epub' | 'txt' | 'pdf'
+export type Kind = 'fb2' | 'epub' | 'mobi' | 'txt' | 'pdf' | 'comic'
 export interface Place { locator: string; fraction: number; readAt: number; device: string }
 
 export interface Book {
